@@ -25,9 +25,26 @@ const PLAYER_SETUP = {
 };
 
 const TEAM_META = {
-  red: { name: 'Команда Красных', base: {r:0,c:0}, flag: {r:0,c:SIZE-1}, enemyBase:{r:SIZE-1,c:SIZE-1}, enemyFlag:{r:SIZE-1,c:0} },
-  blue:{ name: 'Команда Синих',  base: {r:SIZE-1,c:SIZE-1}, flag:{r:SIZE-1,c:0}, enemyBase:{r:0,c:0}, enemyFlag:{r:0,c:SIZE-1} }
+  // У каждой команды флаг и база находятся в соседних угловых клетках.
+  // Стартовые фигуры занимают 3×3 вокруг своего флага.
+  red: { name: 'Команда Красных', base: {r:0,c:SIZE-1}, flag: {r:0,c:0}, enemyBase:{r:SIZE-1,c:0}, enemyFlag:{r:SIZE-1,c:SIZE-1} },
+  blue:{ name: 'Команда Синих',  base: {r:SIZE-1,c:0}, flag:{r:SIZE-1,c:SIZE-1}, enemyBase:{r:0,c:SIZE-1}, enemyFlag:{r:0,c:0} }
 };
+
+// Точная стартовая схема из прототипа: флаг в углу, остальные 8 клеток заняты фигурами.
+// М О
+// С Х В
+// П В В
+const START_LAYOUT = [
+  { type:'matrix',   r:0, c:1 },
+  { type:'loner',    r:0, c:2 },
+  { type:'symbiont', r:1, c:0 },
+  { type:'guardian', r:1, c:1 },
+  { type:'warrior',  r:1, c:2 },
+  { type:'devourer', r:2, c:0 },
+  { type:'warrior',  r:2, c:1 },
+  { type:'warrior',  r:2, c:2 }
+];
 
 const state = {
   players: [],
@@ -106,25 +123,44 @@ function restartSameMode(){
 }
 
 function createPieces(playerCount){
-  const positions = playerCount === 2 ? {
-    p1: [[1,1],[1,2],[2,1],[2,2],[1,3],[2,3],[3,1],[3,2]],
-    p2: [[10,10],[10,9],[9,10],[9,9],[10,8],[9,8],[8,10],[8,9]]
-  } : {
-    p1: [[1,1],[1,2],[2,1],[2,2]],
-    p2: [[1,3],[2,3],[1,4],[2,4]],
-    p3: [[10,10],[10,9],[9,10],[9,9]],
-    p4: [[10,8],[9,8],[10,7],[9,7]]
-  };
+  const assignedByPlayer = Object.fromEntries(state.players.map(p => [p.id, []]));
+
+  // В режиме 1×1 весь ряд стартовой схемы принадлежит одному игроку.
+  if(playerCount === 2){
+    const red = state.players.find(p => p.team === 'red');
+    const blue = state.players.find(p => p.team === 'blue');
+    START_LAYOUT.forEach(({type, r, c}) => {
+      assignedByPlayer[red.id].push({ type, r, c });
+      assignedByPlayer[blue.id].push({ type, r: SIZE-1-r, c: SIZE-1-c });
+    });
+  } else {
+    // В режиме 2×2 два союзника совместно занимают одну стартовую зону 3×3.
+    // Состав и расположение сохраняем теми же, что и в 1×1, но фигуры распределяем между союзниками.
+    for(const team of ['red','blue']){
+      const teamPlayers = state.players.filter(p => p.team === team);
+      const remaining = teamPlayers.map(player => ({ player, types: [...player.pieces] }));
+
+      START_LAYOUT.forEach(({type, r, c}) => {
+        const ownerBucket = remaining.find(bucket => bucket.types.includes(type));
+        if(!ownerBucket) throw new Error(`Не удалось распределить фигуру ${type} для команды ${team}`);
+        const idx = ownerBucket.types.indexOf(type);
+        ownerBucket.types.splice(idx, 1);
+        const rr = team === 'red' ? r : SIZE-1-r;
+        const cc = team === 'red' ? c : SIZE-1-c;
+        assignedByPlayer[ownerBucket.player.id].push({ type, r:rr, c:cc });
+      });
+    }
+  }
+
   for(const player of state.players){
-    player.pieces.forEach((type, i) => {
-      const pos = positions[player.id][i];
+    assignedByPlayer[player.id].forEach((entry, i) => {
       const piece = {
         id: `${player.id}-${i+1}`,
         owner: player.id,
         team: player.team,
-        type,
-        r: pos[0],
-        c: pos[1],
+        type: entry.type,
+        r: entry.r,
+        c: entry.c,
         alive: true,
         carrier: null,
         shielded: false
