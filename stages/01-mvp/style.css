@@ -40,7 +40,7 @@ button,a{font:inherit}
 .team-name{font-weight:700}.players-line{font-size:12px;color:var(--muted);margin-top:3px}.energy{font-weight:700;font-size:18px}.energy small{color:var(--muted);font-size:11px;font-weight:400}
 .board-area{max-width:1400px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px}
 .board-wrap{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:10px;min-width:0}
-.board{display:grid;grid-template-columns:repeat(12,1fr);aspect-ratio:1/1;border:1px solid #34415d;background:#0a0f1b;overflow:hidden;border-radius:10px}
+.board{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:repeat(12,minmax(0,1fr));aspect-ratio:1/1;border:1px solid #34415d;background:#0a0f1b;overflow:hidden;border-radius:10px}
 .cell{position:relative;background:var(--cell);border-right:1px solid rgba(255,255,255,.04);border-bottom:1px solid rgba(255,255,255,.04);cursor:pointer;min-width:0;min-height:0;display:grid;place-items:center}
 .cell:nth-child(even){background:var(--cell2)}
 .cell:hover{filter:brightness(1.12)}

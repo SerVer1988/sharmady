@@ -1,2 +1,75 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Шармады — Этап 2</title><style>body{font-family:Arial,sans-serif;background:#111827;color:#fff;display:grid;place-items:center;min-height:100vh;margin:0}main{max-width:700px;padding:32px;text-align:center}a{color:#93c5fd}</style></head><body><main><h1>Этап 2</h1><p>Здесь появятся артефакты, бонусы и древние объекты. Рабочий MVP этапа 1 не изменяется.</p><a href="../../01-mvp/">Вернуться к MVP</a></main></body></html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Шармады — Этап 2</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="setup" class="screen">
+    <div class="setup-card">
+      <h1>Шармады</h1>
+      <div class="subtitle">Прототип — этап 2 · артефакты и древние объекты</div>
+      <h2>Количество игроков</h2>
+      <div class="mode-buttons">
+        <button data-players="2" class="mode-btn">2 игрока</button>
+        <button data-players="4" class="mode-btn">4 игрока</button>
+      </div>
+      <p class="rules-note">12×12 · захват флага · энергия · артефакты · древние объекты · таймер хода</p>
+    </div>
+  </div>
+
+  <div id="game" class="game-shell hidden">
+    <header class="topbar">
+      <div>
+        <h1>Шармады</h1>
+        <div id="turnLabel" class="turn-label"></div>
+      </div>
+      <div class="top-actions">
+        <button id="restartBtn" class="secondary">Новая игра</button>
+        <a href="../../" class="secondary link-btn">Этапы</a>
+      </div>
+    </header>
+
+    <section id="teamPanel" class="team-panel"></section>
+
+    <main class="board-area">
+      <div class="board-wrap">
+        <div id="board" class="board" aria-label="Игровое поле"></div>
+      </div>
+      <aside class="side-panel">
+        <div class="panel-block">
+          <div class="panel-title">Ход</div>
+          <div class="timer"><span id="timerValue">30</span><small> сек</small></div>
+          <div class="timer-track"><div id="timerBar" class="timer-bar"></div></div>
+        </div>
+
+        <div class="panel-block">
+          <div class="panel-title">Выбрано</div>
+          <div id="selectedInfo" class="selected-info">—</div>
+          <div id="actionButtons" class="action-buttons"></div>
+        </div>
+
+        <div class="panel-block"><div class="panel-title">Поле</div><div class="field-rules"><div>🛡 <b>Щит</b> — блокирует один захват</div><div>👢 <b>Сапоги</b> — +1 к дальности</div><div>💎 <b>Кристалл</b> — +5 энергии</div><div>🗿 <b>Обелиск</b> — +2 энергии в начале своего хода</div><div>🌀 <b>Портал</b> — перемещает фигуру на другой портал</div></div></div>
+
+        <div class="panel-block log-block">
+          <div class="panel-title">Журнал</div>
+          <div id="log" class="log"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div id="gameOver" class="overlay hidden">
+    <div class="gameover-card">
+      <div class="eyebrow">Победа</div>
+      <h2 id="winnerTitle"></h2>
+      <p id="winnerText"></p>
+      <button id="playAgainBtn">Сыграть снова</button>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
