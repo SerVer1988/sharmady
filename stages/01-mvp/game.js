@@ -1,0 +1,539 @@
+const SIZE = 12;
+const TURN_SECONDS = 30;
+const START_ENERGY = 10;
+
+const PIECES = {
+  warrior:   { name: 'Воин', short: 'В', move: 1 },
+  guardian:  { name: 'Хранитель', short: 'Х', move: 1 },
+  devourer:  { name: 'Пожиратель', short: 'П', move: 2 },
+  symbiont:  { name: 'Симбионт', short: 'С', move: 1 },
+  loner:     { name: 'Одиночка', short: 'О', move: 2 },
+  matrix:    { name: 'Матрица', short: 'М', move: 1 }
+};
+
+const PLAYER_SETUP = {
+  2: [
+    { id: 'p1', name: 'Игрок 1', team: 'red', pieces: ['warrior','warrior','warrior','guardian','devourer','symbiont','loner','matrix'] },
+    { id: 'p2', name: 'Игрок 2', team: 'blue', pieces: ['warrior','warrior','warrior','guardian','devourer','symbiont','loner','matrix'] }
+  ],
+  4: [
+    { id: 'p1', name: 'Игрок 1', team: 'red',  pieces: ['warrior','warrior','guardian','devourer'] },
+    { id: 'p2', name: 'Игрок 2', team: 'red',  pieces: ['warrior','symbiont','loner','matrix'] },
+    { id: 'p3', name: 'Игрок 3', team: 'blue', pieces: ['warrior','warrior','guardian','devourer'] },
+    { id: 'p4', name: 'Игрок 4', team: 'blue', pieces: ['warrior','symbiont','loner','matrix'] }
+  ]
+};
+
+const TEAM_META = {
+  red: { name: 'Команда Красных', base: {r:0,c:0}, flag: {r:0,c:SIZE-1}, enemyBase:{r:SIZE-1,c:SIZE-1}, enemyFlag:{r:SIZE-1,c:0} },
+  blue:{ name: 'Команда Синих',  base: {r:SIZE-1,c:SIZE-1}, flag:{r:SIZE-1,c:0}, enemyBase:{r:0,c:0}, enemyFlag:{r:0,c:SIZE-1} }
+};
+
+const state = {
+  players: [],
+  teams: {},
+  pieces: [],
+  board: [],
+  flags: {},
+  currentPlayerIndex: 0,
+  selectedPieceId: null,
+  legalMoves: [],
+  timer: TURN_SECONDS,
+  timerInterval: null,
+  lastMove: null,
+  winner: null,
+  gameOver: false,
+  log: []
+};
+
+const els = {
+  setup: document.getElementById('setup'),
+  game: document.getElementById('game'),
+  board: document.getElementById('board'),
+  teamPanel: document.getElementById('teamPanel'),
+  turnLabel: document.getElementById('turnLabel'),
+  timerValue: document.getElementById('timerValue'),
+  timerBar: document.getElementById('timerBar'),
+  selectedInfo: document.getElementById('selectedInfo'),
+  actionButtons: document.getElementById('actionButtons'),
+  log: document.getElementById('log'),
+  restartBtn: document.getElementById('restartBtn'),
+  gameOver: document.getElementById('gameOver'),
+  winnerTitle: document.getElementById('winnerTitle'),
+  winnerText: document.getElementById('winnerText'),
+  playAgainBtn: document.getElementById('playAgainBtn')
+};
+
+document.querySelectorAll('.mode-btn').forEach(btn => btn.addEventListener('click', () => startGame(Number(btn.dataset.players))));
+els.restartBtn.addEventListener('click', () => restartSameMode());
+els.playAgainBtn.addEventListener('click', () => restartSameMode());
+
+function startGame(playerCount) {
+  clearInterval(state.timerInterval);
+  state.players = PLAYER_SETUP[playerCount].map(p => ({...p}));
+  state.teams = {
+    red: { id:'red', name:TEAM_META.red.name, energy:START_ENERGY, score:0, flagHome:true },
+    blue:{ id:'blue', name:TEAM_META.blue.name, energy:START_ENERGY, score:0, flagHome:true }
+  };
+  state.pieces = [];
+  state.board = Array.from({length:SIZE},()=>Array(SIZE).fill(null));
+  state.flags = {
+    red: { r: TEAM_META.red.flag.r, c: TEAM_META.red.flag.c, home: true, carrier: null },
+    blue:{ r: TEAM_META.blue.flag.r, c: TEAM_META.blue.flag.c, home: true, carrier: null }
+  };
+  state.currentPlayerIndex = 0;
+  state.selectedPieceId = null;
+  state.legalMoves = [];
+  state.lastMove = null;
+  state.winner = null;
+  state.gameOver = false;
+  state.log = [];
+
+  createPieces(playerCount);
+  addLog(`<b>Игра началась.</b> Режим ${playerCount} игрока.`);
+  addLog(`У каждой команды ${START_ENERGY} энергии. Начните с планирования атаки на флаг.`);
+
+  els.setup.classList.add('hidden');
+  els.game.classList.remove('hidden');
+  els.gameOver.classList.add('hidden');
+  renderAll();
+  startTurn();
+}
+
+function restartSameMode(){
+  const count = state.players.length || 2;
+  startGame(count);
+}
+
+function createPieces(playerCount){
+  const positions = playerCount === 2 ? {
+    p1: [[1,1],[1,2],[2,1],[2,2],[1,3],[2,3],[3,1],[3,2]],
+    p2: [[10,10],[10,9],[9,10],[9,9],[10,8],[9,8],[8,10],[8,9]]
+  } : {
+    p1: [[1,1],[1,2],[2,1],[2,2]],
+    p2: [[1,3],[2,3],[1,4],[2,4]],
+    p3: [[10,10],[10,9],[9,10],[9,9]],
+    p4: [[10,8],[9,8],[10,7],[9,7]]
+  };
+  for(const player of state.players){
+    player.pieces.forEach((type, i) => {
+      const pos = positions[player.id][i];
+      const piece = {
+        id: `${player.id}-${i+1}`,
+        owner: player.id,
+        team: player.team,
+        type,
+        r: pos[0],
+        c: pos[1],
+        alive: true,
+        carrier: null,
+        shielded: false
+      };
+      state.pieces.push(piece);
+      state.board[piece.r][piece.c] = piece.id;
+    });
+  }
+}
+
+function currentPlayer(){ return state.players[state.currentPlayerIndex]; }
+function teamOfPlayer(player){ return player.team; }
+function getPiece(id){ return state.pieces.find(p=>p.id===id) || null; }
+function getPlayer(id){ return state.players.find(p=>p.id===id) || null; }
+function getTeam(team){ return state.teams[team]; }
+function inBounds(r,c){ return r>=0 && r<SIZE && c>=0 && c<SIZE; }
+function posKey(r,c){ return `${r}:${c}`; }
+function samePos(a,b){ return a.r===b.r && a.c===b.c; }
+function distanceTo(a,b){ return Math.max(Math.abs(a.r-b.r), Math.abs(a.c-b.c)); }
+function manhattan(a,b){ return Math.abs(a.r-b.r)+Math.abs(a.c-b.c); }
+
+function startTurn(){
+  if(state.gameOver) return;
+  state.selectedPieceId = null;
+  state.legalMoves = [];
+  state.timer = TURN_SECONDS;
+  const player = currentPlayer();
+  const team = getTeam(player.team);
+
+  const guardians = state.pieces.filter(p => p.alive && p.team===player.team && p.type==='guardian').length;
+  if(guardians){
+    team.energy += guardians;
+    addLog(`<b>${player.name}</b>: Хранители принесли +${guardians} энергии.`);
+  }
+
+  state.pieces.filter(p=>p.alive).forEach(p=>{ if(p.shielded) p.shielded = false; });
+
+  updateTurnLabel();
+  renderAll();
+  runTimer();
+}
+
+function runTimer(){
+  clearInterval(state.timerInterval);
+  updateTimer();
+  state.timerInterval = setInterval(()=>{
+    state.timer -= 1;
+    updateTimer();
+    if(state.timer <= 0){
+      clearInterval(state.timerInterval);
+      timeoutTurn();
+    }
+  },1000);
+}
+
+function updateTimer(){
+  els.timerValue.textContent = state.timer;
+  const pct = Math.max(0, state.timer / TURN_SECONDS * 100);
+  els.timerBar.style.width = `${pct}%`;
+  els.timerBar.style.background = state.timer <= 8 ? '#ef4444' : state.timer <= 15 ? '#f59e0b' : '#22c55e';
+}
+
+function timeoutTurn(){
+  const player = currentPlayer();
+  const team = getTeam(player.team);
+  if(team.energy > 0) team.energy -= 1;
+  addLog(`<b>${player.name}</b> не успел сделать ход. -1 энергии и передача хода.`);
+  nextTurn();
+}
+
+function nextTurn(){
+  if(state.gameOver) return;
+  state.currentPlayerIndex = (state.currentPlayerIndex + 1) % state.players.length;
+  startTurn();
+}
+
+function updateTurnLabel(){
+  const p = currentPlayer();
+  const team = getTeam(p.team);
+  els.turnLabel.textContent = `${p.name} · ${team.name} · энергия команды: ${team.energy}`;
+}
+
+function renderAll(){
+  renderTeams();
+  renderBoard();
+  renderSelected();
+  renderLog();
+  updateTurnLabel();
+}
+
+function renderTeams(){
+  const html = ['red','blue'].map(teamId=>{
+    const team = getTeam(teamId);
+    const players = state.players.filter(p=>p.team===teamId).map(p=>p.name).join(' + ');
+    const active = currentPlayer().team===teamId ? 'active' : '';
+    return `<div class="team-card ${teamId} ${active}">
+      <div class="team-main"><span class="swatch"></span><div><div class="team-name">${team.name}</div><div class="players-line">${players}</div></div></div>
+      <div class="energy">${team.energy}<small> энергия</small></div>
+    </div>`;
+  }).join('');
+  els.teamPanel.innerHTML = html;
+}
+
+function renderBoard(){
+  const cells=[];
+  const redBase = TEAM_META.red.base, redFlag = TEAM_META.red.flag;
+  const blueBase = TEAM_META.blue.base, blueFlag = TEAM_META.blue.flag;
+  for(let r=0;r<SIZE;r++){
+    for(let c=0;c<SIZE;c++){
+      const cellClasses=['cell'];
+      let label='';
+      if(r===redBase.r && c===redBase.c){ cellClasses.push('base-red'); label += '<span class="base-symbol">🏰</span>'; }
+      if(r===blueBase.r && c===blueBase.c){ cellClasses.push('base-blue'); label += '<span class="base-symbol">🏰</span>'; }
+      const redFlagState = state.flags.red;
+      const blueFlagState = state.flags.blue;
+      const flagRedOnBoard = !redFlagState.carrier && r===redFlagState.r && c===redFlagState.c;
+      const flagBlueOnBoard = !blueFlagState.carrier && r===blueFlagState.r && c===blueFlagState.c;
+      if(flagRedOnBoard){ cellClasses.push('flag-red'); label += '<span class="flag-symbol">🚩</span>'; }
+      if(flagBlueOnBoard){ cellClasses.push('flag-blue'); label += '<span class="flag-symbol">🚩</span>'; }
+      if(state.legalMoves.some(m=>m.r===r && m.c===c)) cellClasses.push('legal');
+      if(state.lastMove && ((state.lastMove.from.r===r&&state.lastMove.from.c===c)||(state.lastMove.to.r===r&&state.lastMove.to.c===c))) cellClasses.push('last-move');
+      const pieceId = state.board[r][c];
+      const piece = pieceId ? getPiece(pieceId) : null;
+      let inner = label;
+      if(piece){
+        const selected = piece.id===state.selectedPieceId ? 'current' : '';
+        const shielded = piece.shielded ? 'shielded' : '';
+        const carrier = piece.carrier ? 'carrier' : '';
+        inner += `<div class="piece ${piece.team} ${selected} ${shielded} ${carrier}" title="${pieceTooltip(piece)}">${PIECES[piece.type].short}</div>`;
+      }
+      cells.push(`<div class="${cellClasses.join(' ')}" data-r="${r}" data-c="${c}">${inner}</div>`);
+    }
+  }
+  els.board.innerHTML = cells.join('');
+  els.board.querySelectorAll('.cell').forEach(cell=>cell.addEventListener('click',()=>onCellClick(Number(cell.dataset.r),Number(cell.dataset.c))));
+}
+
+function pieceTooltip(piece){
+  const owner=getPlayer(piece.owner)?.name || '';
+  const flag=piece.carrier ? ' · несёт флаг' : '';
+  return `${PIECES[piece.type].name} · ${owner}${flag}`;
+}
+
+function renderSelected(){
+  const piece = getPiece(state.selectedPieceId);
+  if(!piece){
+    els.selectedInfo.innerHTML='Выберите свою фигуру.';
+    els.actionButtons.innerHTML='';
+    return;
+  }
+  const owner=getPlayer(piece.owner);
+  const team=getTeam(piece.team);
+  let text=`<strong>${PIECES[piece.type].name}</strong><br>${owner.name} · ${team.name}`;
+  if(piece.carrier) text += '<br>⚑ Несёт флаг';
+  if(piece.shielded) text += '<br>🛡 Щит активен';
+  els.selectedInfo.innerHTML=text;
+  const buttons=[];
+
+  if(piece.type==='symbiont'){
+    buttons.push(`<button class="action-btn" data-action="shield" ${canShield(piece)?'':'disabled'}>🛡 Защитить соседнего союзника — 2 энергии</button>`);
+  }
+  if(piece.type==='matrix'){
+    const opts=['guardian','devourer','symbiont','loner'].map(type=>`<button class="action-btn" data-transform="${type}" ${canTransform(piece,type)?'':'disabled'}>✦ Превратить Воина → ${PIECES[type].name} — 5 энергии</button>`).join('');
+    buttons.push(opts);
+  }
+  if(buttons.length===0) buttons.push('<div class="players-line">Для этой фигуры сейчас нет отдельной способности.</div>');
+  els.actionButtons.innerHTML=buttons.join('');
+  els.actionButtons.querySelectorAll('[data-action="shield"]').forEach(btn=>btn.addEventListener('click',()=>shieldAction(piece.id)));
+  els.actionButtons.querySelectorAll('[data-transform]').forEach(btn=>btn.addEventListener('click',()=>transformAction(piece.id,btn.dataset.transform)));
+}
+
+function renderLog(){ els.log.innerHTML = state.log.map(x=>`<div class="log-line">${x}</div>`).join(''); els.log.scrollTop=els.log.scrollHeight; }
+function addLog(text){ state.log.unshift(text); if(state.log.length>80) state.log.length=80; renderLog(); }
+
+function onCellClick(r,c){
+  if(state.gameOver) return;
+  const clickedId = state.board[r][c];
+  const clickedPiece = clickedId ? getPiece(clickedId) : null;
+
+  if(state.selectedPieceId){
+    const legal = state.legalMoves.find(m=>m.r===r && m.c===c);
+    if(legal){ performMove(state.selectedPieceId,r,c); return; }
+  }
+
+  if(clickedPiece && clickedPiece.alive && clickedPiece.owner===currentPlayer().id){
+    selectPiece(clickedPiece.id);
+  } else {
+    state.selectedPieceId=null;
+    state.legalMoves=[];
+    renderAll();
+  }
+}
+
+function selectPiece(id){
+  const piece=getPiece(id);
+  if(!piece || !piece.alive || piece.owner!==currentPlayer().id) return;
+  state.selectedPieceId=id;
+  state.legalMoves=getLegalMoves(piece);
+  renderAll();
+}
+
+function getLegalMoves(piece){
+  if(piece.carrier) return getMovesWithRange(piece,1);
+  switch(piece.type){
+    case 'warrior':
+    case 'guardian':
+    case 'symbiont':
+    case 'matrix': return getMovesWithRange(piece,1);
+    case 'devourer': return getMovesWithRange(piece,2,'orthogonal');
+    case 'loner': {
+      const allied = adjacentPieces(piece).some(p=>p.team===piece.team && p.alive);
+      return getMovesWithRange(piece, allied?2:3,'any',true);
+    }
+    default: return [];
+  }
+}
+
+function getMovesWithRange(piece, maxRange, mode='any', allowAttack=true){
+  const result=[];
+  for(let dr=-maxRange;dr<=maxRange;dr++){
+    for(let dc=-maxRange;dc<=maxRange;dc++){
+      if(dr===0&&dc===0) continue;
+      const absDr=Math.abs(dr), absDc=Math.abs(dc);
+      const dist = mode==='orthogonal' ? absDr+absDc : Math.max(absDr,absDc);
+      if(dist<1 || dist>maxRange) continue;
+      if(mode==='orthogonal' && dr!==0 && dc!==0) continue;
+      if(mode!=='orthogonal' && absDr!==0 && absDc!==0 && absDr!==absDc) continue;
+      // Do not jump over pieces.
+      if(!pathClear(piece.r,piece.c,dr,dc,mode)) continue;
+      const r=piece.r+dr,c=piece.c+dc;
+      if(!inBounds(r,c)) continue;
+      const targetId=state.board[r][c];
+      const target=targetId?getPiece(targetId):null;
+      if(target && target.alive){
+        if(target.team===piece.team) continue;
+        if(piece.type==='matrix') continue;
+        if(piece.carrier) continue;
+        result.push({r,c,type:'capture',targetId:target.id});
+      } else {
+        result.push({r,c,type:'move'});
+      }
+    }
+  }
+  return result;
+}
+
+function pathClear(r,c,dr,dc,mode){
+  const steps=Math.max(Math.abs(dr),Math.abs(dc));
+  if(steps<=1) return true;
+  const sr=Math.sign(dr), sc=Math.sign(dc);
+  // In orthogonal mode we already enforce one axis.
+  for(let i=1;i<steps;i++){
+    const rr=r+sr*i, cc=c+sc*i;
+    if(!inBounds(rr,cc)) return false;
+    if(state.board[rr][cc]) return false;
+  }
+  return true;
+}
+
+function performMove(pieceId,r,c){
+  const piece=getPiece(pieceId);
+  if(!piece || piece.owner!==currentPlayer().id) return;
+  const legal=state.legalMoves.find(m=>m.r===r&&m.c===c);
+  if(!legal) return;
+  const from={r:piece.r,c:piece.c};
+  const targetId=state.board[r][c];
+  const target=targetId?getPiece(targetId):null;
+
+  if(target && target.team!==piece.team){
+    const captured = capturePiece(piece,target);
+    if(!captured) return;
+    if(state.gameOver) return;
+  }
+
+  state.board[piece.r][piece.c]=null;
+  piece.r=r; piece.c=c;
+  state.board[r][c]=piece.id;
+  state.lastMove={from,to:{r,c}};
+  state.selectedPieceId=null;
+  state.legalMoves=[];
+
+  const team=piece.team;
+  // Pick up an enemy flag that is lying on the board.
+  const enemyTeam=team==='red'?'blue':'red';
+  const enemyFlag=state.flags[enemyTeam];
+  if(!piece.carrier && !enemyFlag.carrier && r===enemyFlag.r && c===enemyFlag.c){
+    piece.carrier=`flag-${enemyTeam}`;
+    enemyFlag.carrier=piece.id;
+    enemyFlag.home=false;
+    getTeam(enemyTeam).flagHome=false;
+    addLog(`<b>${getPlayer(piece.owner).name}</b>: ${PIECES[piece.type].name} захватил флаг ${getTeam(enemyTeam).name}!`);
+  }
+
+  // Return own flag if a friendly piece reaches its actual position.
+  const ownFlag=state.flags[team];
+  if(!ownFlag.carrier && !ownFlag.home && r===ownFlag.r && c===ownFlag.c){
+    ownFlag.home=true;
+    getTeam(team).flagHome=true;
+    addLog(`<b>${getPlayer(piece.owner).name}</b> вернул свой флаг на исходную позицию.`);
+  }
+
+  // Score by bringing enemy flag to own base.
+  const ownBase=TEAM_META[team].base;
+  if(piece.carrier===`flag-${enemyTeam}` && r===ownBase.r && c===ownBase.c){
+    if(state.flags[team].home){
+      winGame(team,piece);
+      return;
+    } else {
+      addLog(`Нельзя завершить захват: собственный флаг команды ${getTeam(team).name} не на своей позиции.`);
+    }
+  }
+
+  if(piece.type==='devourer') devourerEffect(piece);
+  addLog(`<b>${getPlayer(piece.owner).name}</b>: ${PIECES[piece.type].name} переместился на ${r+1}:${c+1}.`);
+  nextTurn();
+}
+
+function capturePiece(attacker,target){
+  if(target.shielded){
+    target.shielded=false;
+    addLog(`<b>${getPlayer(attacker.owner).name}</b>: удар по ${PIECES[target.type].name} заблокирован щитом.`);
+    return false;
+  }
+  // If target carries a flag, it drops on the target's current cell.
+  if(target.carrier){
+    const flagTeam=target.carrier.replace('flag-','');
+    const flag=state.flags[flagTeam];
+    flag.carrier=null;
+    flag.home=false;
+    flag.r=target.r;
+    flag.c=target.c;
+    getTeam(flagTeam).flagHome=false;
+    addLog(`Флаг ${getTeam(flagTeam).name} упал на клетку ${target.r+1}:${target.c+1}.`);
+  }
+  state.board[target.r][target.c]=null;
+  target.alive=false;
+  target.carrier=null;
+  addLog(`<b>${getPlayer(attacker.owner).name}</b> уничтожил ${PIECES[target.type].name} (${getPlayer(target.owner).name}).`);
+  return true;
+}
+
+function adjacentPieces(piece){
+  const list=[];
+  for(let dr=-1;dr<=1;dr++) for(let dc=-1;dc<=1;dc++){
+    if(dr===0&&dc===0) continue;
+    const r=piece.r+dr,c=piece.c+dc;
+    if(!inBounds(r,c)) continue;
+    const id=state.board[r][c];
+    if(id){ const p=getPiece(id); if(p?.alive) list.push(p); }
+  }
+  return list;
+}
+
+function devourerEffect(piece){
+  const enemy=adjacentPieces(piece).find(p=>p.team!==piece.team);
+  if(!enemy) return;
+  const mine=getTeam(piece.team), theirs=getTeam(enemy.team);
+  if(theirs.energy<=0) return;
+  theirs.energy-=1;
+  mine.energy+=1;
+  addLog(`<b>${PIECES.devourer.name}</b> украл 1 энергию у ${getTeam(enemy.team).name}.`);
+}
+
+function canShield(piece){
+  return piece.type==='symbiont' && getTeam(piece.team).energy>=2 && adjacentPieces(piece).some(p=>p.team===piece.team && p.alive && !p.shielded);
+}
+
+function shieldAction(pieceId){
+  const piece=getPiece(pieceId);
+  if(!piece || piece.owner!==currentPlayer().id || piece.type!=='symbiont') return;
+  const target=adjacentPieces(piece).find(p=>p.team===piece.team && p.alive && !p.shielded);
+  if(!target) return;
+  const team=getTeam(piece.team);
+  if(team.energy<2) return;
+  team.energy-=2;
+  target.shielded=true;
+  addLog(`<b>${getPlayer(piece.owner).name}</b>: Симбионт поставил щит на ${PIECES[target.type].name}. -2 энергии.`);
+  renderAll();
+}
+
+function canTransform(matrix,type){
+  return matrix.type==='matrix' && getTeam(matrix.team).energy>=5 && adjacentPieces(matrix).some(p=>p.team===matrix.team && p.alive && p.type==='warrior') && ['guardian','devourer','symbiont','loner'].includes(type);
+}
+
+function transformAction(matrixId,type){
+  const matrix=getPiece(matrixId);
+  if(!matrix || matrix.owner!==currentPlayer().id || matrix.type!=='matrix' || !canTransform(matrix,type)) return;
+  const target=adjacentPieces(matrix).find(p=>p.team===matrix.team && p.alive && p.type==='warrior');
+  if(!target) return;
+  getTeam(matrix.team).energy-=5;
+  target.type=type;
+  addLog(`<b>${getPlayer(matrix.owner).name}</b>: Матрица превратила Воина в ${PIECES[type].name}. -5 энергии.`);
+  state.selectedPieceId=matrix.id;
+  renderAll();
+}
+
+function winGame(team,piece){
+  clearInterval(state.timerInterval);
+  state.gameOver=true;
+  state.winner=team;
+  const teamName=getTeam(team).name;
+  const player=getPlayer(piece.owner);
+  els.winnerTitle.textContent=teamName;
+  els.winnerText.textContent=`${player.name} принёс флаг противника на свою базу. Победа по захвату флага.`;
+  els.gameOver.classList.remove('hidden');
+  addLog(`<b>ПОБЕДА:</b> ${teamName}. Флаг доставлен на базу.`);
+  renderAll();
+}
+
+// Initial UI state.
+els.setup.classList.remove('hidden');
+els.game.classList.add('hidden');

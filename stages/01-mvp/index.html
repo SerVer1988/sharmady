@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Шармады — MVP</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="setup" class="screen">
+    <div class="setup-card">
+      <h1>Шармады</h1>
+      <div class="subtitle">Прототип — этап 1</div>
+      <h2>Количество игроков</h2>
+      <div class="mode-buttons">
+        <button data-players="2" class="mode-btn">2 игрока</button>
+        <button data-players="4" class="mode-btn">4 игрока</button>
+      </div>
+      <p class="rules-note">12×12 · захват флага · энергия · особые способности фигур · таймер хода</p>
+    </div>
+  </div>
+
+  <div id="game" class="game-shell hidden">
+    <header class="topbar">
+      <div>
+        <h1>Шармады</h1>
+        <div id="turnLabel" class="turn-label"></div>
+      </div>
+      <div class="top-actions">
+        <button id="restartBtn" class="secondary">Новая игра</button>
+        <a href="../../" class="secondary link-btn">Этапы</a>
+      </div>
+    </header>
+
+    <section id="teamPanel" class="team-panel"></section>
+
+    <main class="board-area">
+      <div class="board-wrap">
+        <div id="board" class="board" aria-label="Игровое поле"></div>
+      </div>
+      <aside class="side-panel">
+        <div class="panel-block">
+          <div class="panel-title">Ход</div>
+          <div class="timer"><span id="timerValue">30</span><small> сек</small></div>
+          <div class="timer-track"><div id="timerBar" class="timer-bar"></div></div>
+        </div>
+
+        <div class="panel-block">
+          <div class="panel-title">Выбрано</div>
+          <div id="selectedInfo" class="selected-info">—</div>
+          <div id="actionButtons" class="action-buttons"></div>
+        </div>
+
+        <div class="panel-block log-block">
+          <div class="panel-title">Журнал</div>
+          <div id="log" class="log"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div id="gameOver" class="overlay hidden">
+    <div class="gameover-card">
+      <div class="eyebrow">Победа</div>
+      <h2 id="winnerTitle"></h2>
+      <p id="winnerText"></p>
+      <button id="playAgainBtn">Сыграть снова</button>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
