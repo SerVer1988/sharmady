@@ -81,6 +81,23 @@ const START_LAYOUT = [
   { type:'warrior',  r:2, c:2 }
 ];
 
+// Зоны старта в режиме 2×2 — отдельные, не пересекаются:
+// красный: верхний левый; зелёный: верхний правый;
+// синий: нижний правый; жёлтый: нижний левый.
+const START_ZONES = {
+  red: START_LAYOUT,
+  green: START_LAYOUT.map(({type,r,c})=>({type,r,c:SIZE-1-c})),
+  blue: START_LAYOUT.map(({type,r,c})=>({type,r:SIZE-1-r,c:SIZE-1-c})),
+  yellow: START_LAYOUT.map(({type,r,c})=>({type,r:SIZE-1-r,c}))
+};
+
+const CORNER_NAMES = {
+  '0:0':'верхний левый',
+  [`0:${SIZE-1}`]:'верхний правый',
+  [`${SIZE-1}:${SIZE-1}`]:'нижний правый',
+  [`${SIZE-1}:0`]:'нижний левый'
+};
+
 const state = {
   players: [],
   teams: {},
@@ -153,7 +170,10 @@ function startGame(playerCount) {
   els.setup.classList.add('hidden');
   els.game.classList.remove('hidden');
   els.gameOver.classList.add('hidden');
-  addLog(`<b>Игра началась.</b> ${playerCount===4?'Режим 2×2: красные + синие против зелёных + жёлтых.':'Режим 1×1.'} У каждой команды ${START_ENERGY} энергии.`);
+  addLog(`<b>Игра началась.</b> ${playerCount===4?'Режим 2×2: красные + синие против зелёных + жёлтых. На поле 4 отдельные армии — по 8 фигур в каждом углу.':'Режим 1×1: красная и синяя армии.'} У каждой команды ${START_ENERGY} энергии.`);
+  if(playerCount===4){
+    addLog('Красные — верхний левый угол (база команды А); зелёные — верхний правый (база команды Б); синие — нижний правый (флаг команды А); жёлтые — нижний левый (флаг команды Б).');
+  }
   addLog('Первый ход делает тот, кто первым переместит свою фигуру. Выбор фигуры не фиксирует очередь.');
   renderAll();
   updateTimer();
@@ -166,13 +186,9 @@ function restartSameMode(){
 
 function createPieces(playerCount){
   for(const player of state.players){
-    const layout = START_LAYOUT.map(({type,r,c})=>{
-      let rr=r, cc=c;
-      if(player.color==='green'){ cc=SIZE-1-c; }
-      if(player.color==='blue'){ rr=SIZE-1-r; cc=SIZE-1-c; }
-      if(player.color==='yellow'){ rr=SIZE-1-r; }
-      return {type,r:rr,c:cc};
-    });
+    // В 1×1 используются только красная и синяя зоны.
+    // В 2×2 каждому цвету назначена собственная зона в своём углу.
+    const layout = START_ZONES[player.color] || START_LAYOUT;
 
     layout.forEach((entry,i)=>{
       const piece={
@@ -296,13 +312,18 @@ function renderAll(){
 }
 
 function renderTeams(){
+  const meta=teamMeta();
   const html = ['a','b'].map(teamId=>{
     const team=getTeam(teamId);
     const players=state.players.filter(p=>p.team===teamId)
-      .map(p=>`${p.name} (${colorName(p.color)})`).join(' + ');
+      .map(p=>`${p.name} (${colorName(p.color)} · 8 фигур)`).join(' + ');
     const active=currentPlayer()?.team===teamId?'active':'';
+    const base=meta[teamId].base;
+    const flag=state.flags[teamId];
+    const baseName=CORNER_NAMES[posKey(base.r,base.c)] || 'поле';
+    const flagName=CORNER_NAMES[posKey(flag.r,flag.c)] || 'поле';
     return `<div class="team-card team-${teamId} ${active}">
-      <div class="team-main"><span class="swatch"></span><div><div class="team-name">${team.name}</div><div class="players-line">${players}</div></div></div>
+      <div class="team-main"><span class="swatch"></span><div><div class="team-name">${team.name}</div><div class="players-line">${players}</div><div class="players-line">База: ${baseName} · Флаг: ${flagName}</div></div></div>
       <div class="energy">${team.energy}<small> энергия</small></div>
     </div>`;
   }).join('');
