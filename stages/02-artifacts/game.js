@@ -50,25 +50,36 @@ function teamMeta(){ return TEAM_META_BY_MODE[state.playerCount] || TEAM_META_BY
 // С Х В
 // П В В
 const ARTIFACT_TYPES = {
-  shield: { name:'Щит', icon:'🛡', description:'Блокирует один захват фигуры.' },
-  boots: { name:'Сапоги', icon:'👢', description:'Увеличивают дальность движения на 1 клетку.' },
-  crystal: { name:'Кристалл', icon:'💎', description:'+5 энергии команде. Одноразовый.' }
+  shield: { name:'Щит', icon:'🛡', description:'После доставки на любую базу защищает фигуру от одного захвата.' },
+  boots: { name:'Сапоги', icon:'👢', description:'После доставки на любую базу навсегда увеличивают дальность этой фигуры на 1 клетку.' },
+  revive: { name:'Эликсир возрождения', icon:'🧪', description:'После доставки на любую базу возвращает одну потерянную фигуру того игрока, который подобрал эликсир.' },
+  timeScroll: { name:'Свиток времени', icon:'⌛', description:'После доставки на любую базу даёт получившему его игроку +10 секунд на следующий ход.' },
+  core: { name:'Древнее ядро', icon:'⚛️', description:'После доставки на любую базу позволяет выбрать одну из трёх мощных наград.' }
 };
 
-const ARTIFACT_SPAWNS = [
-  { type:'shield', r:4, c:4 },
-  { type:'boots', r:4, c:7 },
-  { type:'boots', r:7, c:4 },
-  { type:'shield', r:7, c:7 },
-  { type:'crystal', r:5, c:5 },
-  { type:'crystal', r:6, c:6 }
+// На старте все точки выглядят одинаково. Их содержимое открывается только при посещении.
+// Категории сбалансированы по количеству, а содержимое Клада/Тайны/Ловушки определяется случайно.
+const HIDDEN_FIND_SPAWNS = [
+  { id:'find1', kind:'treasure', r:3, c:3 },
+  { id:'find2', kind:'treasure', r:8, c:8 },
+  { id:'find3', kind:'mystery', r:3, c:6 },
+  { id:'find4', kind:'mystery', r:8, c:5 },
+  { id:'find5', kind:'trap', r:5, c:3 },
+  { id:'find6', kind:'trap', r:6, c:8 },
+  { id:'portalA', kind:'portal', r:3, c:8, pair:'portalB' },
+  { id:'portalB', kind:'portal', r:8, c:3, pair:'portalA' },
+  { id:'find9', kind:'source', r:5, c:5 },
+  { id:'find10', kind:'source', r:6, c:6 },
+  { id:'find11', kind:'ancient', r:5, c:8 },
+  { id:'find12', kind:'ancient', r:6, c:3 },
+  { id:'find13', kind:'core', r:4, c:6 }
 ];
 
-const ANCIENT_OBJECTS = [
-  { id:'obelisk', type:'obelisk', name:'Обелиск энергии', icon:'🗿', r:5, c:6 },
-  { id:'portalA', type:'portal', name:'Портал', icon:'🌀', r:3, c:8, pair:'portalB' },
-  { id:'portalB', type:'portal', name:'Портал', icon:'🌀', r:8, c:3, pair:'portalA' }
-];
+const ANCIENT_OBJECT_DATA = {
+  obelisk: { name:'Обелиск силы', icon:'🗿', description:'Команда, удерживающая клетку, получает +2 энергии за полный раунд.' },
+  altar: { name:'Алтарь возрождения', icon:'🏛️', description:'Если союзная фигура удерживает клетку в начале полного раунда, Алтарь автоматически возвращает одну потерянную фигуру команды. Энергия не тратится; повторно — не чаще одного раза за 3 полных раунда.' },
+  timeSeal: { name:'Печать времени', icon:'⏳', description:'Если союзная фигура удерживает Печать в начале полного раунда, каждый игрок противника получает на следующем ходу на 3 секунды меньше.' }
+};
 
 const START_LAYOUT = [
   { type:'matrix',   r:0, c:1 },
@@ -108,13 +119,20 @@ const state = {
   selectedPieceId: null,
   legalMoves: [],
   timer: TURN_SECONDS,
+  timerMax: TURN_SECONDS,
   timerInterval: null,
+  timerPaused: false,
   lastMove: null,
   winner: null,
   gameOver: false,
   log: [],
-  artifacts: [],
+  findSpots: [],
+  groundItems: [],
   ancientObjects: [],
+  eventModal: null,
+  firstPlayerIndex: -1,
+  roundNumber: 0,
+  ownerTurnCount: {},
   playerCount: 2
 };
 
@@ -133,17 +151,24 @@ const els = {
   gameOver: document.getElementById('gameOver'),
   winnerTitle: document.getElementById('winnerTitle'),
   winnerText: document.getElementById('winnerText'),
-  playAgainBtn: document.getElementById('playAgainBtn')
+  playAgainBtn: document.getElementById('playAgainBtn'),
+  eventOverlay: document.getElementById('eventOverlay'),
+  eventIcon: document.getElementById('eventIcon'),
+  eventTitle: document.getElementById('eventTitle'),
+  eventText: document.getElementById('eventText'),
+  eventOptions: document.getElementById('eventOptions'),
+  eventContinueBtn: document.getElementById('eventContinueBtn')
 };
 
 document.querySelectorAll('#setup .mode-btn').forEach(btn => btn.addEventListener('click', () => startGame(Number(btn.dataset.players))));
 els.restartBtn.addEventListener('click', () => restartSameMode());
 els.playAgainBtn.addEventListener('click', () => restartSameMode());
+els.eventContinueBtn.addEventListener('click', () => closeEventModal(true));
 
 function startGame(playerCount) {
   clearInterval(state.timerInterval);
   state.playerCount = playerCount;
-  state.players = PLAYER_SETUP[playerCount].map(p => ({...p, pieces:[...p.pieces]}));
+  state.players = PLAYER_SETUP[playerCount].map(p => ({...p, pieces:[...p.pieces], timeBonusNext:0, timePenaltyNext:0}));
   const meta = TEAM_META_BY_MODE[playerCount];
   state.teams = {
     a: { id:'a', name:meta.a.name, energy:START_ENERGY, score:0, flagHome:true },
@@ -156,14 +181,25 @@ function startGame(playerCount) {
     b: { r: meta.b.flag.r, c: meta.b.flag.c, home:true, carrier:null }
   };
   state.currentPlayerIndex = -1;
+  state.firstPlayerIndex = -1;
+  state.roundNumber = 0;
+  state.ownerTurnCount = Object.fromEntries(state.players.map(p=>[p.id,0]));
+  state.timerMax = TURN_SECONDS;
+  state.timerPaused = false;
+  state.eventModal = null;
+  els.eventOverlay.classList.add('hidden');
   state.selectedPieceId = null;
   state.legalMoves = [];
   state.lastMove = null;
   state.winner = null;
   state.gameOver = false;
   state.log = [];
-  state.artifacts = ARTIFACT_SPAWNS.map((a,i)=>({ ...a, id:`artifact-${i+1}`, picked:false }));
-  state.ancientObjects = ANCIENT_OBJECTS.map(o=>({ ...o }));
+  const shuffledFindKinds = HIDDEN_FIND_SPAWNS.map(a=>a.kind).sort(()=>Math.random()-0.5);
+  state.findSpots = HIDDEN_FIND_SPAWNS.map((a,i)=>({ ...a, kind:shuffledFindKinds[i], pair:null, revealed:false, used:false }));
+  const portalSpots = state.findSpots.filter(s=>s.kind==='portal');
+  if(portalSpots.length===2){ portalSpots[0].pair=portalSpots[1].id; portalSpots[1].pair=portalSpots[0].id; }
+  state.groundItems = [];
+  state.ancientObjects = [];
 
   createPieces(playerCount);
   state.log = [];
@@ -171,6 +207,8 @@ function startGame(playerCount) {
   els.game.classList.remove('hidden');
   els.gameOver.classList.add('hidden');
   addLog(`<b>Игра началась.</b> ${playerCount===4?'Режим 2×2: красные + синие против зелёных + жёлтых. На поле 4 отдельные армии — по 8 фигур в каждом углу.':'Режим 1×1: красная и синяя армии.'} У каждой команды ${START_ENERGY} энергии.`);
+  addLog('На поле спрятаны 13 находок. Все они выглядят одинаковыми точками. События раскрываются при посещении клетки.');
+  addLog('Переносимую находку нужно доставить на любую базу. Активировать её может только игрок, который её подобрал. Активация не тратит энергию, но занимает ход.');
   if(playerCount===4){
     addLog('Красные — верхний левый угол (база команды А); зелёные — верхний правый (база команды Б); синие — нижний правый (флаг команды А); жёлтые — нижний левый (флаг команды Б).');
   }
@@ -202,7 +240,11 @@ function createPieces(playerCount){
         alive:true,
         carrier:null,
         shielded:false,
-        artifact:null
+        artifact:null,
+        cargo:null,
+        rootedUntilTurn:0,
+        silencedUntilTurn:0,
+        moveBonusNext:false
       };
       state.pieces.push(piece);
       state.board[piece.r][piece.c]=piece.id;
@@ -221,33 +263,61 @@ function samePos(a,b){ return a.r===b.r && a.c===b.c; }
 function distanceTo(a,b){ return Math.max(Math.abs(a.r-b.r), Math.abs(a.c-b.c)); }
 function manhattan(a,b){ return Math.abs(a.r-b.r)+Math.abs(a.c-b.c); }
 
+function isSilenced(piece){
+  return !!piece && (state.ownerTurnCount[piece.owner] || 0) < (piece.silencedUntilTurn || 0);
+}
+
 function applyTurnStartEffects(player){
   if(!player) return;
   const team = getTeam(player.team);
-
-  const guardians = state.pieces.filter(p => p.alive && p.owner===player.id && p.type==='guardian').length;
+  const guardians = state.pieces.filter(p => p.alive && p.owner===player.id && p.type==='guardian' && !isSilenced(p)).length;
   if(guardians){
     team.energy += guardians;
     addLog(`<b>${player.name}</b>: Хранители принесли +${guardians} энергии.`);
   }
+}
 
-  if(state.ancientObjects.some(o=>o.type==='obelisk' && state.board[o.r]?.[o.c])){
-    const occupant = getPiece(state.board[5][6]);
-    if(occupant?.alive && occupant.team===player.team){
+function resolveRoundEffects(){
+  state.roundNumber += 1;
+  for(const object of state.ancientObjects){
+    const occupantId = state.board[object.r]?.[object.c];
+    const occupant = occupantId ? getPiece(occupantId) : null;
+    if(!occupant?.alive) continue;
+    const team = getTeam(occupant.team);
+    if(object.type==='source'){
+      team.energy += 1;
+      addLog(`🔋 ${team.name} удерживает Источник: +1 энергия.`);
+    } else if(object.type==='obelisk'){
       team.energy += 2;
-      addLog(`<b>${player.name}</b>: Обелиск энергии дал +2 энергии.`);
+      addLog(`🗿 ${team.name} удерживает Обелиск: +2 энергии.`);
+    } else if(object.type==='altar'){
+      if(state.roundNumber-(object.lastUsedRound||0)>=3 && reviveOnePiece(occupant.team,null)){
+        object.lastUsedRound=state.roundNumber;
+        addLog(`🏛️ Алтарь возрождения вернул фигуру команды ${team.name}.`);
+      }
+    } else if(object.type==='timeSeal'){
+      const enemyTeam = occupant.team==='a' ? 'b' : 'a';
+      state.players.filter(p=>p.team===enemyTeam).forEach(p=>p.timePenaltyNext = Math.max(p.timePenaltyNext || 0, 3));
+      addLog(`⏳ Печать времени замедлила команду ${getTeam(enemyTeam).name}: на следующем ходу −3 секунды.`);
     }
   }
-
-  state.pieces.filter(p=>p.alive).forEach(p=>{ if(p.shielded) p.shielded = false; });
 }
 
 function startTurn(){
   if(state.gameOver) return;
+  const player = currentPlayer();
+  if(!player) return;
+  state.ownerTurnCount[player.id] = (state.ownerTurnCount[player.id] || 0) + 1;
+  const bonus = player.timeBonusNext || 0;
+  const penalty = player.timePenaltyNext || 0;
+  player.timeBonusNext = 0;
+  player.timePenaltyNext = 0;
+  state.timerMax = Math.max(5, TURN_SECONDS + bonus - penalty);
+  state.timer = state.timerMax;
+  state.timerPaused = false;
   state.selectedPieceId = null;
   state.legalMoves = [];
-  state.timer = TURN_SECONDS;
-  applyTurnStartEffects(currentPlayer());
+  applyTurnStartEffects(player);
   updateTurnLabel();
   renderAll();
   runTimer();
@@ -255,6 +325,7 @@ function startTurn(){
 
 function runTimer(){
   clearInterval(state.timerInterval);
+  state.timerPaused = false;
   updateTimer();
   state.timerInterval = setInterval(()=>{
     state.timer -= 1;
@@ -266,6 +337,12 @@ function runTimer(){
   },1000);
 }
 
+function pauseTimer(){
+  clearInterval(state.timerInterval);
+  state.timerPaused = true;
+  updateTimer();
+}
+
 function updateTimer(){
   if(state.currentPlayerIndex < 0){
     els.timerValue.textContent = '—';
@@ -273,14 +350,15 @@ function updateTimer(){
     els.timerBar.style.background = '#64748b';
     return;
   }
-  els.timerValue.textContent = state.timer;
-  const pct = Math.max(0, state.timer / TURN_SECONDS * 100);
+  els.timerValue.textContent = state.timerPaused ? `${state.timer} ⏸` : state.timer;
+  const pct = Math.max(0, state.timer / Math.max(1,state.timerMax) * 100);
   els.timerBar.style.width = `${pct}%`;
   els.timerBar.style.background = state.timer <= 3 ? '#ef4444' : state.timer <= 6 ? '#f59e0b' : '#22c55e';
 }
 
 function timeoutTurn(){
   const player = currentPlayer();
+  if(!player) return;
   const team = getTeam(player.team);
   if(team.energy > 0) team.energy -= 1;
   addLog(`<b>${player.name}</b> не успел сделать ход. -1 энергии и передача хода.`);
@@ -288,8 +366,12 @@ function timeoutTurn(){
 }
 
 function nextTurn(){
-  if(state.gameOver) return;
-  state.currentPlayerIndex = (state.currentPlayerIndex + 1) % state.players.length;
+  if(state.gameOver || state.eventModal) return;
+  if(state.currentPlayerIndex < 0) return;
+  const nextIndex = (state.currentPlayerIndex + 1) % state.players.length;
+  const completedRound = nextIndex === state.firstPlayerIndex;
+  state.currentPlayerIndex = nextIndex;
+  if(completedRound) resolveRoundEffects();
   startTurn();
 }
 
@@ -300,7 +382,7 @@ function updateTurnLabel(){
     return;
   }
   const team = getTeam(p.team);
-  els.turnLabel.textContent = `${p.name} · ${team.name} · энергия команды: ${team.energy}`;
+  els.turnLabel.textContent = `${p.name} · ${team.name} · энергия команды: ${team.energy}${state.timerPaused?' · событие — пауза':''}`;
 }
 
 function renderAll(){
@@ -349,10 +431,12 @@ function renderBoard(){
       }
       if(state.legalMoves.some(m=>m.r===r && m.c===c)) cellClasses.push('legal');
       if(state.lastMove && ((state.lastMove.from.r===r&&state.lastMove.from.c===c)||(state.lastMove.to.r===r&&state.lastMove.to.c===c))) cellClasses.push('last-move');
-      const artifact = state.artifacts.find(a=>!a.picked && a.r===r && a.c===c);
+      const spot = state.findSpots.find(a=>!a.used && a.r===r && a.c===c);
       const ancient = state.ancientObjects.find(o=>o.r===r && o.c===c);
-      if(artifact) { cellClasses.push('artifact-cell'); label += '<span class="artifact-dot" title="Неизвестная находка" aria-label="Неизвестная находка"></span>'; }
-      if(ancient) { cellClasses.push('ancient-cell'); label += `<span class="ancient-symbol" title="${ancient.name}">${ancient.icon}</span>`; }
+      const groundItem = state.groundItems.find(o=>o.r===r && o.c===c);
+      if(spot && !spot.revealed && !spot.used){ cellClasses.push('artifact-cell'); label += '<span class="artifact-dot" title="Неизвестная находка" aria-label="Неизвестная находка"></span>'; }
+      if(ancient){ cellClasses.push('ancient-cell'); label += `<span class="ancient-symbol" title="${ancient.name}">${ancient.icon}</span>`; }
+      if(groundItem){ label += `<span class="ground-item" title="${groundItem.title}">${groundItem.icon}</span>`; }
       const pieceId = state.board[r][c];
       const piece = pieceId ? getPiece(pieceId) : null;
       let inner = label;
@@ -362,7 +446,10 @@ function renderBoard(){
         const carrier = piece.carrier ? 'carrier' : '';
         const hasArtifact = piece.artifact ? 'has-artifact' : '';
         const boots = piece.artifact==='boots' ? 'has-boots' : '';
-        inner += `<div class="piece ${piece.color} ${selected} ${shielded} ${carrier} ${hasArtifact} ${boots}" title="${pieceTooltip(piece)}">${PIECES[piece.type].short}</div>`;
+        const carrying = piece.cargo ? 'carrying-cargo' : '';
+        const ownerTurnNow = state.ownerTurnCount[piece.owner] || 0;
+        const rooted = ownerTurnNow>0 && ownerTurnNow === (piece.rootedUntilTurn || -1) ? 'rooted' : '';
+        inner += `<div class="piece ${piece.color} ${selected} ${shielded} ${carrier} ${hasArtifact} ${boots} ${carrying} ${rooted}" title="${pieceTooltip(piece)}">${PIECES[piece.type].short}</div>`;
       }
       cells.push(`<div class="${cellClasses.join(' ')}" data-r="${r}" data-c="${c}">${inner}</div>`);
     }
@@ -374,8 +461,17 @@ function renderBoard(){
 function pieceTooltip(piece){
   const owner=getPlayer(piece.owner)?.name || '';
   const flag=piece.carrier ? ' · несёт флаг' : '';
-  const artifact=piece.artifact ? ` · ${ARTIFACT_TYPES[piece.artifact].name}` : '';
-  return `${PIECES[piece.type].name} · ${owner}${flag}${artifact}`;
+  const artifact=piece.artifact ? ` · ${ARTIFACT_TYPES[piece.artifact]?.name || piece.artifact}` : '';
+  const cargo=piece.cargo ? ` · груз: ${piece.cargo.title}` : '';
+  return `${PIECES[piece.type].name} · ${owner}${flag}${artifact}${cargo}`;
+}
+
+function isBaseCell(r,c){
+  return Object.values(teamMeta()).some(meta=>meta.base.r===r && meta.base.c===c);
+}
+
+function canActivateCargo(piece){
+  return !!piece && piece.alive && piece.cargo && piece.cargo.recipientId===piece.owner && isBaseCell(piece.r,piece.c);
 }
 
 function renderSelected(){
@@ -389,21 +485,33 @@ function renderSelected(){
   const team=getTeam(piece.team);
   let text=`<strong>${PIECES[piece.type].name}</strong><br>${owner.name} · ${team.name}`;
   if(piece.carrier) text += '<br>⚑ Несёт флаг';
-  if(piece.shielded) text += '<br>🛡 Щит активен';
-  if(piece.artifact) text += `<br>${ARTIFACT_TYPES[piece.artifact].icon} ${ARTIFACT_TYPES[piece.artifact].name}`;
+  if(piece.shielded) text += '<br>🛡 Щит: один захват';
+  if(piece.artifact==='boots') text += '<br>👢 Сапоги активированы: +1 к дальности';
+  if(piece.cargo){
+    text += `<br>🎒 Груз: ${piece.cargo.icon} <b>${piece.cargo.title}</b>`;
+    text += canActivateCargo(piece) ? '<br><span class="cargo-ready">Можно активировать на этой базе.</span>' : '<br><span class="cargo-note">Доставьте фигуру до любой базы.</span>';
+  }
+  const ownTurn = currentPlayer()?.id===piece.owner;
+  const ownerTurns = state.ownerTurnCount[piece.owner] || 0;
+  if(piece.rootedUntilTurn===ownerTurns && ownerTurns>0) text += '<br>🪤 Фигура скована до конца текущего хода.';
+  if(isSilenced(piece)) text += '<br>🔇 Особая способность временно отключена.';
   els.selectedInfo.innerHTML=text;
   const buttons=[];
-
-  if(piece.type==='symbiont'){
+  if(ownTurn && canActivateCargo(piece)){
+    const canRevive = piece.cargo.type!=='revive' || canReviveOnePiece(piece.team,piece.owner);
+    buttons.push(`<button class="action-btn" data-action="activate-cargo" ${canRevive?'':'disabled'}>✨ Активировать ${piece.cargo.title} · без энергии · потратить ход</button>`);
+  }
+  if(ownTurn && piece.type==='symbiont' && !isSilenced(piece)){
     buttons.push(`<button class="action-btn" data-action="shield" ${canShield(piece)?'':'disabled'}>🛡 Защитить соседнего союзника — 2 энергии</button>`);
   }
-  if(piece.type==='matrix'){
+  if(ownTurn && piece.type==='matrix' && !isSilenced(piece)){
     const opts=['guardian','devourer','symbiont','loner'].map(type=>`<button class="action-btn" data-transform="${type}" ${canTransform(piece,type)?'':'disabled'}>✦ Превратить Воина → ${PIECES[type].name} — 5 энергии</button>`).join('');
     buttons.push(opts);
   }
-  if(buttons.length===0) buttons.push('<div class="players-line">Для этой фигуры сейчас нет отдельной способности.</div>');
+  if(buttons.length===0) buttons.push('<div class="players-line">Для этой фигуры сейчас нет доступного действия.</div>');
   els.actionButtons.innerHTML=buttons.join('');
   els.actionButtons.querySelectorAll('[data-action="shield"]').forEach(btn=>btn.addEventListener('click',()=>shieldAction(piece.id)));
+  els.actionButtons.querySelectorAll('[data-action="activate-cargo"]').forEach(btn=>btn.addEventListener('click',()=>activateCargo(piece.id)));
   els.actionButtons.querySelectorAll('[data-transform]').forEach(btn=>btn.addEventListener('click',()=>transformAction(piece.id,btn.dataset.transform)));
 }
 
@@ -442,8 +550,10 @@ function selectPiece(id){
 }
 
 function getLegalMoves(piece){
-  const bonus = piece.artifact==='boots' && !piece.carrier ? 1 : 0;
-  if(piece.carrier) return getMovesWithRange(piece,1);
+  const ownerTurn=state.ownerTurnCount[piece.owner] || 0;
+  if(piece.rootedUntilTurn===ownerTurn && ownerTurn>0) return [];
+  const bonus = (piece.artifact==='boots' ? 1 : 0) + (piece.moveBonusNext ? 1 : 0);
+  if(piece.carrier || piece.cargo) return getMovesWithRange(piece,1,'any',false);
   switch(piece.type){
     case 'warrior':
     case 'guardian':
@@ -452,7 +562,8 @@ function getLegalMoves(piece){
     case 'devourer': return getMovesWithRange(piece,2+bonus,'orthogonal');
     case 'loner': {
       const allied = adjacentPieces(piece).some(p=>p.team===piece.team && p.alive);
-      return getMovesWithRange(piece,(allied?2:3)+bonus,'any',true);
+      const lonerRange = isSilenced(piece) ? 2 : (allied ? 2 : 3);
+      return getMovesWithRange(piece,lonerRange+bonus,'any',true);
     }
     default: return [];
   }
@@ -477,7 +588,7 @@ function getMovesWithRange(piece, maxRange, mode='any', allowAttack=true){
       if(target && target.alive){
         if(target.team===piece.team) continue;
         if(piece.type==='matrix') continue;
-        if(piece.carrier) continue;
+        if(piece.carrier || piece.cargo) continue;
         result.push({r,c,type:'capture',targetId:target.id});
       } else {
         result.push({r,c,type:'move'});
@@ -500,57 +611,276 @@ function pathClear(r,c,dr,dc,mode){
   return true;
 }
 
-function artifactTooltip(artifact){
-  const data=ARTIFACT_TYPES[artifact.type];
-  return `${data.name} — ${data.description}`;
-}
-
-function collectArtifactAt(piece){
-  const artifact=state.artifacts.find(a=>!a.picked && a.r===piece.r && a.c===piece.c);
-  if(!artifact || piece.artifact) return;
-  const data=ARTIFACT_TYPES[artifact.type];
-  artifact.picked=true;
-  if(artifact.type==='crystal'){
-    getTeam(piece.team).energy += 5;
-    addLog(`<b>${getPlayer(piece.owner).name}</b>: ${data.name} дал +5 энергии.`);
-    return;
-  }
-  piece.artifact=artifact.type;
-  addLog(`<b>${getPlayer(piece.owner).name}</b>: ${PIECES[piece.type].name} подобрал ${data.name}.`);
-}
-
-function dropArtifactFromPiece(piece){
-  if(!piece.artifact) return;
-  const existing=state.artifacts.find(a=>a.picked && a.type===piece.artifact);
-  if(existing){
-    existing.picked=false;
-    existing.r=piece.r;
-    existing.c=piece.c;
+function openEventModal({icon='✨', title='Событие', text='', options=null, onContinue=null}){
+  clearInterval(state.timerInterval);
+  state.timerPaused = true;
+  state.eventModal = {onContinue};
+  els.eventIcon.textContent = icon;
+  els.eventTitle.textContent = title;
+  els.eventText.innerHTML = text;
+  els.eventOptions.innerHTML = '';
+  if(options && options.length){
+    els.eventContinueBtn.classList.add('hidden');
+    options.forEach(option=>{
+      const button=document.createElement('button');
+      button.className='action-btn event-choice';
+      button.textContent=option.label;
+      button.addEventListener('click',()=>{
+        closeEventModal(false);
+        option.action();
+      });
+      els.eventOptions.appendChild(button);
+    });
   } else {
-    state.artifacts.push({id:`artifact-drop-${Date.now()}`,type:piece.artifact,r:piece.r,c:piece.c,picked:false});
+    els.eventContinueBtn.classList.remove('hidden');
   }
-  addLog(`${ARTIFACT_TYPES[piece.artifact].icon} ${ARTIFACT_TYPES[piece.artifact].name} выпал на клетку ${piece.r+1}:${piece.c+1}.`);
-  piece.artifact=null;
+  els.eventOverlay.classList.remove('hidden');
+  updateTurnLabel();
+  updateTimer();
 }
 
-function activateAncientObject(piece){
-  const object=state.ancientObjects.find(o=>o.r===piece.r && o.c===piece.c);
-  if(!object || piece.carrier) return false;
-  if(object.type==='portal'){
-    const pair=state.ancientObjects.find(o=>o.id===object.pair);
-    if(!pair) return false;
-    if(state.board[pair.r][pair.c]){
-      addLog(`🌀 Портал заблокирован: выход занят.`);
-      return false;
-    }
+function closeEventModal(continueTurn=true){
+  if(!state.eventModal) return;
+  const callback=state.eventModal.onContinue;
+  state.eventModal=null;
+  els.eventOverlay.classList.add('hidden');
+  els.eventOptions.innerHTML='';
+  state.timerPaused=false;
+  if(continueTurn){
+    if(typeof callback==='function') callback();
+    else nextTurn();
+  }
+}
+
+function placeCargo(piece, cargo){
+  const prepared={...cargo, recipientId:piece.owner};
+  if(!piece.cargo && !piece.carrier){
+    piece.cargo=prepared;
+    addLog(`<b>${getPlayer(piece.owner).name}</b> подобрал груз: ${prepared.icon} ${prepared.title}. Его нужно доставить на любую базу.`);
+  } else {
+    state.groundItems.push({...prepared, id:`ground-${Date.now()}-${Math.random()}`, recipientId:null, r:piece.r, c:piece.c});
+    addLog(`${prepared.icon} ${prepared.title} остался на клетке ${piece.r+1}:${piece.c+1}: фигура уже несёт флаг или другой груз.`);
+  }
+}
+
+function collectGroundItemAt(piece){
+  if(piece.cargo || piece.carrier) return null;
+  const itemIndex=state.groundItems.findIndex(item=>item.r===piece.r && item.c===piece.c);
+  if(itemIndex<0) return null;
+  const [item]=state.groundItems.splice(itemIndex,1);
+  piece.cargo={...item, recipientId:piece.owner};
+  addLog(`<b>${getPlayer(piece.owner).name}</b> подобрал оставленный груз: ${item.icon} ${item.title}.`);
+  return item;
+}
+
+function dropCargoFromPiece(piece){
+  if(!piece.cargo) return;
+  const cargo=piece.cargo;
+  state.groundItems.push({...cargo,id:`ground-${Date.now()}-${Math.random()}`,recipientId:null,r:piece.r,c:piece.c});
+  addLog(`${cargo.icon} ${cargo.title} выпал на клетку ${piece.r+1}:${piece.c+1}. Его может подобрать другая фигура.`);
+  piece.cargo=null;
+}
+
+function makeCargo(type){
+  const data=ARTIFACT_TYPES[type];
+  return {type,title:data.name,icon:data.icon,description:data.description};
+}
+
+function chooseRandom(items){ return items[Math.floor(Math.random()*items.length)]; }
+
+function triggerTreasure(piece){
+  const reward=chooseRandom([
+    {type:'energy',amount:5,text:'В сундуке оказалось 5 единиц энергии. Команда получает +5 энергии.'},
+    {type:'energy',amount:10,text:'В сундуке оказалось 10 единиц энергии. Команда получает +10 энергии.'},
+    {type:'cargo',cargo:'shield',text:'В сундуке найден Щит. Его нужно доставить на любую базу и активировать там.'},
+    {type:'cargo',cargo:'boots',text:'В сундуке найдены Сапоги. Доставьте их на любую базу, чтобы навсегда увеличить дальность этой фигуры на 1 клетку.'},
+    {type:'cargo',cargo:'revive',text:'В сундуке найден Эликсир возрождения. Доставьте его на любую базу. Активировать сможет только игрок, который подобрал эликсир.'}
+  ]);
+  if(reward.type==='energy') getTeam(piece.team).energy+=reward.amount;
+  else placeCargo(piece,makeCargo(reward.cargo));
+  addLog(`💰 ${getPlayer(piece.owner).name} открыл Клад.`);
+  return {icon:'💰',title:'Клад',text:reward.text};
+}
+
+function triggerMystery(piece){
+  const player=getPlayer(piece.owner);
+  const result=chooseRandom([
+    {id:'energyUp',text:'Энергетический всплеск! Команда получает +7 энергии.',run:()=>getTeam(piece.team).energy+=7},
+    {id:'energyDown',text:'Энергетическая утечка! Команда теряет 5 энергии.',run:()=>getTeam(piece.team).energy=Math.max(0,getTeam(piece.team).energy-5)},
+    {id:'time',text:'Временной подарок! На следующий ход этого игрока таймер увеличится на 5 секунд.',run:()=>player.timeBonusNext=(player.timeBonusNext||0)+5},
+    {id:'blessing',text:'Благословение скорости! Следующее перемещение этой фигуры получит +1 клетку к дальности.',run:()=>piece.moveBonusNext=true},
+    {id:'silence',text:'Магическое безмолвие! У случайной фигуры противника отключается особая способность на один её следующий ход.',run:()=>silenceRandomEnemy(piece.team,1)},
+    {id:'protection',text:'Древняя защита! Эта фигура получает щит, который блокирует один захват.',run:()=>piece.shielded=true},
+    {id:'scroll',text:'Вы нашли Свиток времени. Доставьте его на любую базу и активируйте, чтобы получить +10 секунд на свой следующий ход.',run:()=>placeCargo(piece,makeCargo('timeScroll'))}
+  ]);
+  result.run();
+  addLog(`❓ ${getPlayer(piece.owner).name} раскрыл Тайну.`);
+  return {icon:'❓',title:'Тайна',text:result.text};
+}
+
+function silenceRandomEnemy(team, turns){
+  const enemies=state.pieces.filter(p=>p.alive && p.team!==team);
+  if(!enemies.length) return;
+  const target=chooseRandom(enemies);
+  const count=state.ownerTurnCount[target.owner]||0;
+  target.silencedUntilTurn=Math.max(target.silencedUntilTurn||0,count+turns+1);
+  addLog(`🔇 ${PIECES[target.type].name} игрока ${getPlayer(target.owner).name} временно лишился особой способности.`);
+}
+
+function triggerTrap(piece){
+  const player=getPlayer(piece.owner);
+  const currentCount=state.ownerTurnCount[player.id]||0;
+  const trap=chooseRandom([
+    {text:'Капкан! Фигура не сможет перемещаться в свой следующий ход.',run:()=>piece.rootedUntilTurn=currentCount+1},
+    {text:'Магическая печать! Особая способность фигуры отключена на два следующих хода её владельца.',run:()=>piece.silencedUntilTurn=currentCount+3},
+    {text:'Энергетическая ловушка! Команда теряет 5 энергии.',run:()=>getTeam(piece.team).energy=Math.max(0,getTeam(piece.team).energy-5)},
+    {text:'Сеть! Фигура не сможет перемещаться в свой следующий ход, а её особая способность будет отключена на один ход.',run:()=>{piece.rootedUntilTurn=currentCount+1;piece.silencedUntilTurn=currentCount+2}}
+  ]);
+  trap.run();
+  addLog(`🪤 ${getPlayer(piece.owner).name} попал в ловушку.`);
+  return {icon:'🪤',title:'Ловушка',text:trap.text};
+}
+
+function revealPortalPair(spot,piece){
+  const pair=state.findSpots.find(s=>s.id===spot.pair);
+  spot.revealed=true; spot.used=true;
+  if(pair){ pair.revealed=true; pair.used=true; }
+  const first={id:'portal-a',type:'portal',name:'Портал',icon:'🌀',r:spot.r,c:spot.c,pairId:'portal-b'};
+  const second={id:'portal-b',type:'portal',name:'Портал',icon:'🌀',r:pair.r,c:pair.c,pairId:'portal-a'};
+  if(!state.ancientObjects.some(o=>o.type==='portal')) state.ancientObjects.push(first,second);
+  let result='Вы обнаружили портал. Теперь обе точки портала видны и остаются на поле. Через них можно перемещаться повторно.';
+  if(!piece.carrier && !state.board[pair.r][pair.c]){
     state.board[piece.r][piece.c]=null;
     piece.r=pair.r; piece.c=pair.c;
     state.board[piece.r][piece.c]=piece.id;
-    addLog(`<b>${getPlayer(piece.owner).name}</b>: ${PIECES[piece.type].name} прошёл через портал.`);
-    collectArtifactAt(piece);
-    return true;
+    result+=' Портал перенёс вашу фигуру ко второму выходу.';
+    addLog(`🌀 ${getPlayer(piece.owner).name} прошёл через открывшийся портал.`);
+  } else if(piece.carrier){
+    result+=' Фигура несёт флаг и не может пользоваться порталом.';
+  } else {
+    result+=' Второй выход занят, поэтому перемещение не произошло.';
   }
-  return false;
+  return {icon:'🌀',title:'Портал открыт',text:result};
+}
+
+function revealSource(piece,spot){
+  spot.revealed=true; spot.used=true;
+  state.ancientObjects.push({id:`source-${spot.id}`,type:'source',name:'Источник энергии',icon:'🔋',r:spot.r,c:spot.c});
+  getTeam(piece.team).energy+=2;
+  addLog(`🔋 ${getPlayer(piece.owner).name} обнаружил Источник: сразу +2 энергии. Пока союзная фигура удерживает его, команда получает +1 энергию за полный раунд.`);
+  return {icon:'🔋',title:'Источник энергии',text:'Вы обнаружили источник. Команда сразу получает +2 энергии. Если в начале полного раунда на клетке стоит союзная фигура, команда получает ещё +1 энергию за этот раунд. Если клетку займёт противник, источник будет работать на него.'};
+}
+
+function revealAncientObject(piece,spot){
+  spot.revealed=true; spot.used=true;
+  const type=chooseRandom(['obelisk','altar','timeSeal']);
+  const data=ANCIENT_OBJECT_DATA[type];
+  state.ancientObjects.push({id:`ancient-${spot.id}`,type,name:data.name,icon:data.icon,r:spot.r,c:spot.c,lastUsedRound:state.roundNumber-2});
+  addLog(`🗿 ${getPlayer(piece.owner).name} обнаружил древний объект: ${data.name}.`);
+  return {icon:data.icon,title:data.name,text:data.description+' Объект остаётся на поле. Его сила действует на команду, чья фигура удерживает эту клетку в начале полного раунда.'};
+}
+
+function triggerHiddenFind(piece,spot){
+  switch(spot.kind){
+    case 'treasure': spot.used=true; return triggerTreasure(piece);
+    case 'mystery': spot.used=true; return triggerMystery(piece);
+    case 'trap': spot.used=true; return triggerTrap(piece);
+    case 'portal': return revealPortalPair(spot,piece);
+    case 'source': return revealSource(piece,spot);
+    case 'ancient': return revealAncientObject(piece,spot);
+    case 'core':
+      spot.used=true;
+      placeCargo(piece,makeCargo('core'));
+      addLog(`⚛️ ${getPlayer(piece.owner).name} обнаружил Древнее ядро. Его нужно доставить на любую базу.`);
+      return {icon:'⚛️',title:'Древнее ядро',text:'Редчайшая находка! Древнее ядро нужно доставить на любую базу. Только игрок, чья фигура подобрала ядро, сможет активировать его и выбрать одну из трёх мощных наград. Энергия для активации не требуется.'};
+    default:
+      spot.used=true;
+      return {icon:'✨',title:'Пустая находка',text:'На этой клетке ничего не оказалось.'};
+  }
+}
+
+function activateAncientObject(piece){
+  const object=state.ancientObjects.find(o=>o.type==='portal' && o.r===piece.r && o.c===piece.c);
+  if(!object || piece.carrier) return false;
+  const pair=state.ancientObjects.find(o=>o.id===object.pairId);
+  if(!pair) return false;
+  if(state.board[pair.r][pair.c]){
+    addLog('🌀 Портал заблокирован: второй выход занят.');
+    return false;
+  }
+  state.board[piece.r][piece.c]=null;
+  piece.r=pair.r; piece.c=pair.c;
+  state.board[piece.r][piece.c]=piece.id;
+  addLog(`<b>${getPlayer(piece.owner).name}</b>: ${PIECES[piece.type].name} прошёл через портал.`);
+  return true;
+}
+
+function findRevivalTarget(team, ownerId){
+  const deadPieces=state.pieces.filter(p=>!p.alive && p.team===team && (!ownerId || p.owner===ownerId));
+  for(const dead of deadPieces){
+    const owner=getPlayer(dead.owner);
+    const zone=START_ZONES[owner.color] || START_LAYOUT;
+    const free=zone.find(cell=>!state.board[cell.r][cell.c]);
+    if(free) return {dead,owner,free};
+  }
+  return null;
+}
+
+function canReviveOnePiece(team, ownerId){
+  return !!findRevivalTarget(team,ownerId);
+}
+
+function reviveOnePiece(team, ownerId){
+  const target=findRevivalTarget(team,ownerId);
+  if(!target) return false;
+  const {dead,owner,free}=target;
+  dead.alive=true;
+  dead.r=free.r; dead.c=free.c;
+  dead.carrier=null; dead.cargo=null; dead.artifact=null; dead.shielded=false;
+  dead.rootedUntilTurn=0; dead.silencedUntilTurn=0; dead.moveBonusNext=false;
+  state.board[dead.r][dead.c]=dead.id;
+  addLog(`✨ ${PIECES[dead.type].name} игрока ${owner.name} возвращён на поле.`);
+  return true;
+}
+
+function activateCargo(pieceId){
+  const piece=getPiece(pieceId);
+  if(!piece || piece.owner!==currentPlayer()?.id || !canActivateCargo(piece)) return;
+  const cargo=piece.cargo;
+  if(cargo.type==='revive' && !state.pieces.some(p=>!p.alive && p.owner===piece.owner)) return;
+  if(cargo.type==='core'){
+    openEventModal({
+      icon:'⚛️',title:'Активация Древнего ядра',
+      text:'Вы доставили ядро на базу. Выберите одну награду. Активация не расходует энергию, но завершит ваш ход.',
+      options:[
+        {label:'💎 +20 энергии команде',action:()=>{getTeam(piece.team).energy+=20;finishCargoActivation(piece,'Древнее ядро: +20 энергии команде.');}},
+        ...(canReviveOnePiece(piece.team) ? [{label:'✨ Возродить одну потерянную фигуру союзной команды',action:()=>{if(reviveOnePiece(piece.team,null)) finishCargoActivation(piece,'Древнее ядро: одна союзная фигура возрождена.');}}] : []),
+        {label:'🛡 Защитить все фигуры команды от одного захвата',action:()=>{state.pieces.filter(p=>p.alive&&p.team===piece.team).forEach(p=>p.shielded=true);finishCargoActivation(piece,'Древнее ядро: все союзные фигуры получили одноразовый щит.');}}
+      ]
+    });
+    return;
+  }
+  if(cargo.type==='shield'){
+    piece.shielded=true;
+    finishCargoActivation(piece,'Щит активирован на фигуре-носителе. Он заблокирует один захват.');
+  } else if(cargo.type==='boots'){
+    piece.artifact='boots';
+    finishCargoActivation(piece,'Сапоги активированы. Дальность движения этой фигуры увеличена на 1 клетку до конца игры.');
+  } else if(cargo.type==='revive'){
+    if(reviveOnePiece(piece.team,piece.owner)) finishCargoActivation(piece,'Эликсир использован: ваша потерянная фигура вернулась на поле.');
+  } else if(cargo.type==='timeScroll'){
+    const player=getPlayer(piece.owner);
+    player.timeBonusNext=(player.timeBonusNext||0)+10;
+    finishCargoActivation(piece,'Свиток активирован: на ваш следующий ход добавится 10 секунд.');
+  }
+}
+
+function finishCargoActivation(piece,message){
+  const name=piece.cargo?.title || 'Предмет';
+  piece.cargo=null;
+  addLog(`✨ ${getPlayer(piece.owner).name} активировал ${name}. ${message}`);
+  renderAll();
+  nextTurn();
 }
 
 function performMove(pieceId,r,c){
@@ -561,25 +891,23 @@ function performMove(pieceId,r,c){
   const legal=state.legalMoves.find(m=>m.r===r&&m.c===c);
   if(!legal) return;
 
-  // Первый ход определяется не выбором фигуры, а её реальным перемещением.
   if(openingMove){
     const firstIndex=state.players.findIndex(player=>player.id===piece.owner);
     if(firstIndex < 0) return;
     state.currentPlayerIndex=firstIndex;
+    state.firstPlayerIndex=firstIndex;
+    state.ownerTurnCount[piece.owner]=1;
     const firstPlayer=state.players[firstIndex];
     addLog(`<b>${firstPlayer.name}</b> сделал первый ход и начинает игру.`);
-    addLog(state.players.length===2
-      ? 'Дальше игроки ходят по очереди.'
-      : 'Дальше игроки ходят по часовой стрелке.');
+    addLog(state.players.length===2 ? 'Дальше игроки ходят по очереди.' : 'Дальше игроки ходят по часовой стрелке.');
     applyTurnStartEffects(firstPlayer);
   }
 
   const from={r:piece.r,c:piece.c};
   const targetId=state.board[r][c];
   const target=targetId?getPiece(targetId):null;
-
   if(target && target.team!==piece.team){
-    const captured = capturePiece(piece,target);
+    const captured=capturePiece(piece,target);
     if(!captured) return;
     if(state.gameOver) return;
   }
@@ -589,10 +917,9 @@ function performMove(pieceId,r,c){
   state.board[r][c]=piece.id;
 
   const team=piece.team;
-  // Pick up an enemy flag that is lying on the board.
   const enemyTeam=team==='a'?'b':'a';
   const enemyFlag=state.flags[enemyTeam];
-  if(!piece.carrier && !enemyFlag.carrier && r===enemyFlag.r && c===enemyFlag.c){
+  if(!piece.carrier && !piece.cargo && !enemyFlag.carrier && r===enemyFlag.r && c===enemyFlag.c){
     piece.carrier=`flag-${enemyTeam}`;
     enemyFlag.carrier=piece.id;
     enemyFlag.home=false;
@@ -600,34 +927,42 @@ function performMove(pieceId,r,c){
     addLog(`<b>${getPlayer(piece.owner).name}</b>: ${PIECES[piece.type].name} захватил флаг ${getTeam(enemyTeam).name}!`);
   }
 
-  collectArtifactAt(piece);
-  activateAncientObject(piece);
-  state.lastMove={from,to:{r:piece.r,c:piece.c}};
-  state.selectedPieceId=null;
-  state.legalMoves=[];
+  collectGroundItemAt(piece);
+  let event=null;
+  const spot=state.findSpots.find(s=>!s.used && s.r===piece.r && s.c===piece.c);
+  if(spot){
+    event=triggerHiddenFind(piece,spot);
+  } else {
+    const teleported=activateAncientObject(piece);
+    if(teleported) collectGroundItemAt(piece);
+  }
 
-    // Return own flag if a friendly piece reaches its actual position.
+  const finalR=piece.r, finalC=piece.c;
   const ownFlag=state.flags[team];
-  if(!ownFlag.carrier && !ownFlag.home && r===ownFlag.r && c===ownFlag.c){
+  if(!ownFlag.carrier && !ownFlag.home && finalR===ownFlag.r && finalC===ownFlag.c){
     ownFlag.home=true;
     getTeam(team).flagHome=true;
     addLog(`<b>${getPlayer(piece.owner).name}</b> вернул свой флаг на исходную позицию.`);
   }
 
-  // Score by bringing enemy flag to own base.
   const ownBase=teamMeta()[team].base;
-  if(piece.carrier===`flag-${enemyTeam}` && r===ownBase.r && c===ownBase.c){
-    if(state.flags[team].home){
-      winGame(team,piece);
-      return;
-    } else {
-      addLog(`Нельзя завершить захват: собственный флаг команды ${getTeam(team).name} не на своей позиции.`);
-    }
+  if(piece.carrier===`flag-${enemyTeam}` && finalR===ownBase.r && finalC===ownBase.c){
+    if(state.flags[team].home){ winGame(team,piece); return; }
+    addLog(`Нельзя завершить захват: собственный флаг команды ${getTeam(team).name} не на своей позиции.`);
   }
 
-  if(piece.type==='devourer') devourerEffect(piece);
-  addLog(`<b>${getPlayer(piece.owner).name}</b>: ${PIECES[piece.type].name} переместился на ${r+1}:${c+1}.`);
-  nextTurn();
+  if(piece.moveBonusNext) piece.moveBonusNext=false;
+  if(piece.type==='devourer' && !isSilenced(piece)) devourerEffect(piece);
+  addLog(`<b>${getPlayer(piece.owner).name}</b>: ${PIECES[piece.type].name} переместился на ${finalR+1}:${finalC+1}.`);
+  state.lastMove={from,to:{r:finalR,c:finalC}};
+  state.selectedPieceId=null;
+  state.legalMoves=[];
+  renderAll();
+  if(event){
+    openEventModal(event);
+  } else {
+    nextTurn();
+  }
 }
 
 function capturePiece(attacker,target){
@@ -641,9 +976,7 @@ function capturePiece(attacker,target){
     addLog(`<b>${getPlayer(attacker.owner).name}</b>: Щит ${PIECES[target.type].name} заблокировал захват и разрушился.`);
     return false;
   }
-  // Если на фигуре был артефакт — он падает на клетку.
-  if(target.artifact) dropArtifactFromPiece(target);
-  // If target carries a flag, it drops on the target's current cell.
+  if(target.cargo) dropCargoFromPiece(target);
   if(target.carrier){
     const flagTeam=target.carrier.replace('flag-','');
     const flag=state.flags[flagTeam];
@@ -684,12 +1017,12 @@ function devourerEffect(piece){
 }
 
 function canShield(piece){
-  return piece.type==='symbiont' && getTeam(piece.team).energy>=2 && adjacentPieces(piece).some(p=>p.team===piece.team && p.alive && !p.shielded);
+  return !isSilenced(piece) && piece.type==='symbiont' && getTeam(piece.team).energy>=2 && adjacentPieces(piece).some(p=>p.team===piece.team && p.alive && !p.shielded);
 }
 
 function shieldAction(pieceId){
   const piece=getPiece(pieceId);
-  if(!piece || piece.owner!==currentPlayer().id || piece.type!=='symbiont') return;
+  if(!piece || piece.owner!==currentPlayer().id || piece.type!=='symbiont' || isSilenced(piece)) return;
   const target=adjacentPieces(piece).find(p=>p.team===piece.team && p.alive && !p.shielded);
   if(!target) return;
   const team=getTeam(piece.team);
@@ -701,12 +1034,12 @@ function shieldAction(pieceId){
 }
 
 function canTransform(matrix,type){
-  return matrix.type==='matrix' && getTeam(matrix.team).energy>=5 && adjacentPieces(matrix).some(p=>p.team===matrix.team && p.alive && p.type==='warrior') && ['guardian','devourer','symbiont','loner'].includes(type);
+  return !isSilenced(matrix) && matrix.type==='matrix' && getTeam(matrix.team).energy>=5 && adjacentPieces(matrix).some(p=>p.team===matrix.team && p.alive && p.type==='warrior') && ['guardian','devourer','symbiont','loner'].includes(type);
 }
 
 function transformAction(matrixId,type){
   const matrix=getPiece(matrixId);
-  if(!matrix || matrix.owner!==currentPlayer().id || matrix.type!=='matrix' || !canTransform(matrix,type)) return;
+  if(!matrix || matrix.owner!==currentPlayer().id || matrix.type!=='matrix' || isSilenced(matrix) || !canTransform(matrix,type)) return;
   const target=adjacentPieces(matrix).find(p=>p.team===matrix.team && p.alive && p.type==='warrior');
   if(!target) return;
   getTeam(matrix.team).energy-=5;

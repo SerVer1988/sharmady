@@ -16,7 +16,7 @@
         <button data-players="2" class="mode-btn">2 игрока</button>
         <button data-players="4" class="mode-btn">4 игрока</button>
       </div>
-      <p class="rules-note">12×12 · захват флага · энергия · артефакты · древние объекты · таймер хода</p>
+      <p class="rules-note">12×12 · захват флага · энергия · скрытые события · переносимые находки · древние объекты · таймер 10 секунд</p>
       <p class="rules-note"><b>1×1:</b> красные против синих.<br><b>2×2:</b> красные + синие против зелёных + жёлтых. У каждого из четырёх игроков свой набор из 8 фигур в отдельном углу. База и флаг команды находятся в углах её союзников.</p>
     </div>
   </div>
@@ -52,7 +52,7 @@
           <div id="actionButtons" class="action-buttons"></div>
         </div>
 
-        <div class="panel-block"><div class="panel-title">Поле</div><div class="field-rules"><div>🛡 <b>Щит</b> — блокирует один захват</div><div>👢 <b>Сапоги</b> — +1 к дальности</div><div>💎 <b>Кристалл</b> — +5 энергии</div><div>🗿 <b>Обелиск</b> — +2 энергии в начале своего хода</div><div>🌀 <b>Портал</b> — перемещает фигуру на другой портал</div></div></div>
+        <div class="panel-block"><div class="panel-title">Находки и объекты</div><div class="field-rules"><div>✨ Все скрытые находки сначала выглядят одинаковыми точками.</div><div>💰 <b>Клад</b> — энергия или переносимый предмет.</div><div>❓ <b>Тайна</b> — случайное событие.</div><div>🪤 <b>Ловушка</b> — временное ограничение или потеря энергии.</div><div>🌀 <b>Портал</b> — открывает два выхода.</div><div>🔋 <b>Источник</b> — +2 при открытии и +1 за полный раунд под контролем.</div><div>🗿 <b>Древний объект</b> — постоянный эффект при контроле клетки.</div><div>⚛️ <b>Ядро</b> — редкий переносимый предмет с выбором награды.</div><hr><div><b>Доставка:</b> переносимый предмет нужно донести до любой базы. Активирует только игрок, который его подобрал. Энергия не тратится, но активация занимает ход.</div></div></div>
 
         <div class="panel-block log-block">
           <div class="panel-title">Журнал</div>
@@ -68,6 +68,18 @@
       <h2 id="winnerTitle"></h2>
       <p id="winnerText"></p>
       <button id="playAgainBtn">Сыграть снова</button>
+    </div>
+  </div>
+
+
+  <div id="eventOverlay" class="overlay event-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="eventTitle">
+    <div class="gameover-card event-card">
+      <div id="eventIcon" class="event-icon">✨</div>
+      <div class="eyebrow">Обнаружение</div>
+      <h2 id="eventTitle">Событие</h2>
+      <p id="eventText"></p>
+      <div id="eventOptions" class="event-options"></div>
+      <button id="eventContinueBtn">Продолжить</button>
     </div>
   </div>
 
