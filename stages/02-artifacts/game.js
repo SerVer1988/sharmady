@@ -853,26 +853,32 @@ function reviveOnePiece(team, ownerId){
   return true;
 }
 
+function showCoreRewardChoice(piece){
+  if(!piece || !piece.alive || piece.cargo?.type!=='core' || !canActivateCargo(piece)) return;
+  const revivalTarget=findRevivalTarget(piece.team,null);
+  const reviveDisabled=!revivalTarget;
+  const reviveReason=!state.pieces.some(p=>!p.alive&&p.team===piece.team)
+    ? 'Пока нет потерянных союзных фигур.'
+    : 'Нет свободной клетки в стартовой зоне для возвращения фигуры.';
+  const owner=getPlayer(piece.owner);
+  openEventModal({
+    icon:'⚛️',title:'Древнее ядро доставлено!',
+    text:`<b>${owner?.name || 'Игрок'}</b>, ваша фигура принесла Древнее ядро на базу. Выберите одну награду прямо сейчас. Энергия за активацию не расходуется. После выбора ваш ход завершится.`,
+    options:[
+      {label:'💎 Получить +20 энергии команде',action:()=>{getTeam(piece.team).energy+=20;finishCargoActivation(piece,'Древнее ядро: команда получила +20 энергии.');}},
+      {label:reviveDisabled?'✨ Возродить союзную фигуру — недоступно':'✨ Возродить одну потерянную фигуру союзной команды',disabled:reviveDisabled,title:reviveDisabled?reviveReason:'Вернётся одна потерянная фигура любой из двух армий команды.',action:()=>{if(reviveOnePiece(piece.team,null)) finishCargoActivation(piece,'Древнее ядро: одна союзная фигура возрождена.');}},
+      {label:'🛡 Дать всем фигурам команды одноразовый щит',action:()=>{state.pieces.filter(p=>p.alive&&p.team===piece.team).forEach(p=>p.shielded=true);finishCargoActivation(piece,'Древнее ядро: все союзные фигуры получили одноразовый щит.');}}
+    ]
+  });
+}
+
 function activateCargo(pieceId){
   const piece=getPiece(pieceId);
   if(!piece || piece.owner!==currentPlayer()?.id || !canActivateCargo(piece)) return;
   const cargo=piece.cargo;
   if(cargo.type==='revive' && !state.pieces.some(p=>!p.alive && p.owner===piece.owner)) return;
   if(cargo.type==='core'){
-    const revivalTarget=findRevivalTarget(piece.team,null);
-    const reviveDisabled=!revivalTarget;
-    const reviveReason=!state.pieces.some(p=>!p.alive&&p.team===piece.team)
-      ? 'Пока нет потерянных союзных фигур.'
-      : 'Нет свободной клетки в стартовой зоне для возвращения фигуры.';
-    openEventModal({
-      icon:'⚛️',title:'Активация Древнего ядра',
-      text:'Вы доставили ядро на базу. Выберите ровно одну награду. Награда применяется сразу, энергия не расходуется. После выбора ваш ход завершится.',
-      options:[
-        {label:'💎 Получить +20 энергии команде',action:()=>{getTeam(piece.team).energy+=20;finishCargoActivation(piece,'Древнее ядро: команда получила +20 энергии.');}},
-        {label:reviveDisabled?'✨ Возродить союзную фигуру — недоступно':'✨ Возродить одну потерянную фигуру союзной команды',disabled:reviveDisabled,title:reviveDisabled?reviveReason:'Вернётся одна потерянная фигура любой из двух армий команды.',action:()=>{if(reviveOnePiece(piece.team,null)) finishCargoActivation(piece,'Древнее ядро: одна союзная фигура возрождена.');}},
-        {label:'🛡 Дать всем фигурам команды одноразовый щит',action:()=>{state.pieces.filter(p=>p.alive&&p.team===piece.team).forEach(p=>p.shielded=true);finishCargoActivation(piece,'Древнее ядро: все союзные фигуры получили одноразовый щит.');}}
-      ]
-    });
+    showCoreRewardChoice(piece);
     return;
   }
   if(cargo.type==='shield'){
@@ -960,9 +966,11 @@ function performMove(pieceId,r,c){
     addLog(`<b>${getPlayer(piece.owner).name}</b> вернул свой флаг на исходную позицию.`);
   }
 
+  let coreDeliveredNow=false;
   if(piece.cargo && isBaseCell(finalR,finalC) && !piece.cargo.delivered){
     piece.cargo.delivered=true;
-    addLog(`📦 <b>${getPlayer(piece.owner).name}</b> доставил ${piece.cargo.icon} ${piece.cargo.title} на базу. На следующем своём ходу выберите эту фигуру и нажмите кнопку активации.`);
+    coreDeliveredNow=piece.cargo.type==='core';
+    addLog(`📦 <b>${getPlayer(piece.owner).name}</b> доставил ${piece.cargo.icon} ${piece.cargo.title} на базу.`);
   }
 
   const ownBase=teamMeta()[team].base;
@@ -978,7 +986,10 @@ function performMove(pieceId,r,c){
   state.selectedPieceId=null;
   state.legalMoves=[];
   renderAll();
-  if(event){
+  if(coreDeliveredNow){
+    // Древнее ядро предлагает награды немедленно, в тот же момент доставки.
+    showCoreRewardChoice(piece);
+  } else if(event){
     openEventModal(event);
   } else {
     nextTurn();
