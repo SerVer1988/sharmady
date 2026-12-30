@@ -35,6 +35,27 @@ const TEAM_META = {
 // М О
 // С Х В
 // П В В
+const ARTIFACT_TYPES = {
+  shield: { name:'Щит', icon:'🛡', description:'Блокирует один захват фигуры.' },
+  boots: { name:'Сапоги', icon:'👢', description:'Увеличивают дальность движения на 1 клетку.' },
+  crystal: { name:'Кристалл', icon:'💎', description:'+5 энергии команде. Одноразовый.' }
+};
+
+const ARTIFACT_SPAWNS = [
+  { type:'shield', r:4, c:4 },
+  { type:'boots', r:4, c:7 },
+  { type:'boots', r:7, c:4 },
+  { type:'shield', r:7, c:7 },
+  { type:'crystal', r:5, c:5 },
+  { type:'crystal', r:6, c:6 }
+];
+
+const ANCIENT_OBJECTS = [
+  { id:'obelisk', type:'obelisk', name:'Обелиск энергии', icon:'🗿', r:5, c:6 },
+  { id:'portalA', type:'portal', name:'Портал', icon:'🌀', r:3, c:8, pair:'portalB' },
+  { id:'portalB', type:'portal', name:'Портал', icon:'🌀', r:8, c:3, pair:'portalA' }
+];
+
 const START_LAYOUT = [
   { type:'matrix',   r:0, c:1 },
   { type:'loner',    r:0, c:2 },
@@ -52,7 +73,7 @@ const state = {
   pieces: [],
   board: [],
   flags: {},
-  currentPlayerIndex: 0,
+  currentPlayerIndex: -1,
   selectedPieceId: null,
   legalMoves: [],
   timer: TURN_SECONDS,
@@ -60,7 +81,10 @@ const state = {
   lastMove: null,
   winner: null,
   gameOver: false,
-  log: []
+  log: [],
+  artifacts: [],
+  ancientObjects: [],
+  playerCount: 2
 };
 
 const els = {
@@ -81,12 +105,13 @@ const els = {
   playAgainBtn: document.getElementById('playAgainBtn')
 };
 
-document.querySelectorAll('.mode-btn').forEach(btn => btn.addEventListener('click', () => startGame(Number(btn.dataset.players))));
+document.querySelectorAll('#setup .mode-btn').forEach(btn => btn.addEventListener('click', () => startGame(Number(btn.dataset.players))));
 els.restartBtn.addEventListener('click', () => restartSameMode());
 els.playAgainBtn.addEventListener('click', () => restartSameMode());
 
 function startGame(playerCount) {
   clearInterval(state.timerInterval);
+  state.playerCount = playerCount;
   state.players = PLAYER_SETUP[playerCount].map(p => ({...p}));
   state.teams = {
     red: { id:'red', name:TEAM_META.red.name, energy:START_ENERGY, score:0, flagHome:true },
@@ -98,23 +123,25 @@ function startGame(playerCount) {
     red: { r: TEAM_META.red.flag.r, c: TEAM_META.red.flag.c, home: true, carrier: null },
     blue:{ r: TEAM_META.blue.flag.r, c: TEAM_META.blue.flag.c, home: true, carrier: null }
   };
-  state.currentPlayerIndex = 0;
+  state.currentPlayerIndex = -1;
   state.selectedPieceId = null;
   state.legalMoves = [];
   state.lastMove = null;
   state.winner = null;
   state.gameOver = false;
   state.log = [];
+  state.artifacts = ARTIFACT_SPAWNS.map((a,i)=>({ ...a, id:`artifact-${i+1}`, picked:false }));
+  state.ancientObjects = ANCIENT_OBJECTS.map(o=>({ ...o }));
 
   createPieces(playerCount);
-  addLog(`<b>Игра началась.</b> Режим ${playerCount} игрока.`);
-  addLog(`У каждой команды ${START_ENERGY} энергии. Начните с планирования атаки на флаг.`);
-
+  state.log = [];
   els.setup.classList.add('hidden');
   els.game.classList.remove('hidden');
   els.gameOver.classList.add('hidden');
+  addLog(`<b>Игра началась.</b> Режим ${state.players.length} игрока. У каждой команды ${START_ENERGY} энергии.`);
+  addLog('Первый ход делает тот, кто первым переместит свою фигуру. Выбор фигуры не фиксирует очередь.');
   renderAll();
-  startTurn();
+  updateTimer();
 }
 
 function restartSameMode(){
@@ -163,7 +190,8 @@ function createPieces(playerCount){
         c: entry.c,
         alive: true,
         carrier: null,
-        shielded: false
+        shielded: false,
+        artifact: null
       };
       state.pieces.push(piece);
       state.board[piece.r][piece.c] = piece.id;
@@ -171,7 +199,7 @@ function createPieces(playerCount){
   }
 }
 
-function currentPlayer(){ return state.players[state.currentPlayerIndex]; }
+function currentPlayer(){ return state.players[state.currentPlayerIndex] || null; }
 function teamOfPlayer(player){ return player.team; }
 function getPiece(id){ return state.pieces.find(p=>p.id===id) || null; }
 function getPlayer(id){ return state.players.find(p=>p.id===id) || null; }
@@ -182,12 +210,8 @@ function samePos(a,b){ return a.r===b.r && a.c===b.c; }
 function distanceTo(a,b){ return Math.max(Math.abs(a.r-b.r), Math.abs(a.c-b.c)); }
 function manhattan(a,b){ return Math.abs(a.r-b.r)+Math.abs(a.c-b.c); }
 
-function startTurn(){
-  if(state.gameOver) return;
-  state.selectedPieceId = null;
-  state.legalMoves = [];
-  state.timer = TURN_SECONDS;
-  const player = currentPlayer();
+function applyTurnStartEffects(player){
+  if(!player) return;
   const team = getTeam(player.team);
 
   const guardians = state.pieces.filter(p => p.alive && p.team===player.team && p.type==='guardian').length;
@@ -196,8 +220,23 @@ function startTurn(){
     addLog(`<b>${player.name}</b>: Хранители принесли +${guardians} энергии.`);
   }
 
-  state.pieces.filter(p=>p.alive).forEach(p=>{ if(p.shielded) p.shielded = false; });
+  if(state.ancientObjects.some(o=>o.type==='obelisk' && state.board[o.r]?.[o.c])){
+    const occupant = getPiece(state.board[5][6]);
+    if(occupant?.alive && occupant.team===player.team){
+      team.energy += 2;
+      addLog(`<b>${player.name}</b>: Обелиск энергии дал +2 энергии.`);
+    }
+  }
 
+  state.pieces.filter(p=>p.alive).forEach(p=>{ if(p.shielded) p.shielded = false; });
+}
+
+function startTurn(){
+  if(state.gameOver) return;
+  state.selectedPieceId = null;
+  state.legalMoves = [];
+  state.timer = TURN_SECONDS;
+  applyTurnStartEffects(currentPlayer());
   updateTurnLabel();
   renderAll();
   runTimer();
@@ -217,6 +256,12 @@ function runTimer(){
 }
 
 function updateTimer(){
+  if(state.currentPlayerIndex < 0){
+    els.timerValue.textContent = '—';
+    els.timerBar.style.width = '0%';
+    els.timerBar.style.background = '#64748b';
+    return;
+  }
   els.timerValue.textContent = state.timer;
   const pct = Math.max(0, state.timer / TURN_SECONDS * 100);
   els.timerBar.style.width = `${pct}%`;
@@ -239,6 +284,10 @@ function nextTurn(){
 
 function updateTurnLabel(){
   const p = currentPlayer();
+  if(!p){
+    els.turnLabel.textContent = 'Первый ход — переместите любую фигуру';
+    return;
+  }
   const team = getTeam(p.team);
   els.turnLabel.textContent = `${p.name} · ${team.name} · энергия команды: ${team.energy}`;
 }
@@ -255,7 +304,7 @@ function renderTeams(){
   const html = ['red','blue'].map(teamId=>{
     const team = getTeam(teamId);
     const players = state.players.filter(p=>p.team===teamId).map(p=>p.name).join(' + ');
-    const active = currentPlayer().team===teamId ? 'active' : '';
+    const active = currentPlayer()?.team===teamId ? 'active' : '';
     return `<div class="team-card ${teamId} ${active}">
       <div class="team-main"><span class="swatch"></span><div><div class="team-name">${team.name}</div><div class="players-line">${players}</div></div></div>
       <div class="energy">${team.energy}<small> энергия</small></div>
@@ -282,6 +331,10 @@ function renderBoard(){
       if(flagBlueOnBoard){ cellClasses.push('flag-blue'); label += '<span class="flag-symbol">🚩</span>'; }
       if(state.legalMoves.some(m=>m.r===r && m.c===c)) cellClasses.push('legal');
       if(state.lastMove && ((state.lastMove.from.r===r&&state.lastMove.from.c===c)||(state.lastMove.to.r===r&&state.lastMove.to.c===c))) cellClasses.push('last-move');
+      const artifact = state.artifacts.find(a=>!a.picked && a.r===r && a.c===c);
+      const ancient = state.ancientObjects.find(o=>o.r===r && o.c===c);
+      if(artifact) { cellClasses.push('artifact-cell'); label += `<span class="artifact-symbol" title="${artifactTooltip(artifact)}">${ARTIFACT_TYPES[artifact.type].icon}</span>`; }
+      if(ancient) { cellClasses.push('ancient-cell'); label += `<span class="ancient-symbol" title="${ancient.name}">${ancient.icon}</span>`; }
       const pieceId = state.board[r][c];
       const piece = pieceId ? getPiece(pieceId) : null;
       let inner = label;
@@ -289,7 +342,9 @@ function renderBoard(){
         const selected = piece.id===state.selectedPieceId ? 'current' : '';
         const shielded = piece.shielded ? 'shielded' : '';
         const carrier = piece.carrier ? 'carrier' : '';
-        inner += `<div class="piece ${piece.team} ${selected} ${shielded} ${carrier}" title="${pieceTooltip(piece)}">${PIECES[piece.type].short}</div>`;
+        const hasArtifact = piece.artifact ? 'has-artifact' : '';
+        const boots = piece.artifact==='boots' ? 'has-boots' : '';
+        inner += `<div class="piece ${piece.team} ${selected} ${shielded} ${carrier} ${hasArtifact} ${boots}" title="${pieceTooltip(piece)}">${PIECES[piece.type].short}</div>`;
       }
       cells.push(`<div class="${cellClasses.join(' ')}" data-r="${r}" data-c="${c}">${inner}</div>`);
     }
@@ -301,7 +356,8 @@ function renderBoard(){
 function pieceTooltip(piece){
   const owner=getPlayer(piece.owner)?.name || '';
   const flag=piece.carrier ? ' · несёт флаг' : '';
-  return `${PIECES[piece.type].name} · ${owner}${flag}`;
+  const artifact=piece.artifact ? ` · ${ARTIFACT_TYPES[piece.artifact].name}` : '';
+  return `${PIECES[piece.type].name} · ${owner}${flag}${artifact}`;
 }
 
 function renderSelected(){
@@ -316,6 +372,7 @@ function renderSelected(){
   let text=`<strong>${PIECES[piece.type].name}</strong><br>${owner.name} · ${team.name}`;
   if(piece.carrier) text += '<br>⚑ Несёт флаг';
   if(piece.shielded) text += '<br>🛡 Щит активен';
+  if(piece.artifact) text += `<br>${ARTIFACT_TYPES[piece.artifact].icon} ${ARTIFACT_TYPES[piece.artifact].name}`;
   els.selectedInfo.innerHTML=text;
   const buttons=[];
 
@@ -345,7 +402,7 @@ function onCellClick(r,c){
     if(legal){ performMove(state.selectedPieceId,r,c); return; }
   }
 
-  if(clickedPiece && clickedPiece.alive && clickedPiece.owner===currentPlayer().id){
+  if(clickedPiece && clickedPiece.alive && (state.currentPlayerIndex < 0 || clickedPiece.owner===currentPlayer()?.id)){
     selectPiece(clickedPiece.id);
   } else {
     state.selectedPieceId=null;
@@ -356,23 +413,28 @@ function onCellClick(r,c){
 
 function selectPiece(id){
   const piece=getPiece(id);
-  if(!piece || !piece.alive || piece.owner!==currentPlayer().id) return;
+  if(!piece || !piece.alive) return;
+
+  // До первого перемещения выбирать можно любую фигуру.
+  // Очерёдность фиксируется только после фактического хода.
+  if(state.currentPlayerIndex >= 0 && piece.owner!==currentPlayer()?.id) return;
   state.selectedPieceId=id;
   state.legalMoves=getLegalMoves(piece);
   renderAll();
 }
 
 function getLegalMoves(piece){
+  const bonus = piece.artifact==='boots' && !piece.carrier ? 1 : 0;
   if(piece.carrier) return getMovesWithRange(piece,1);
   switch(piece.type){
     case 'warrior':
     case 'guardian':
     case 'symbiont':
-    case 'matrix': return getMovesWithRange(piece,1);
-    case 'devourer': return getMovesWithRange(piece,2,'orthogonal');
+    case 'matrix': return getMovesWithRange(piece,1+bonus);
+    case 'devourer': return getMovesWithRange(piece,2+bonus,'orthogonal');
     case 'loner': {
       const allied = adjacentPieces(piece).some(p=>p.team===piece.team && p.alive);
-      return getMovesWithRange(piece, allied?2:3,'any',true);
+      return getMovesWithRange(piece,(allied?2:3)+bonus,'any',true);
     }
     default: return [];
   }
@@ -420,11 +482,80 @@ function pathClear(r,c,dr,dc,mode){
   return true;
 }
 
+function artifactTooltip(artifact){
+  const data=ARTIFACT_TYPES[artifact.type];
+  return `${data.name} — ${data.description}`;
+}
+
+function collectArtifactAt(piece){
+  const artifact=state.artifacts.find(a=>!a.picked && a.r===piece.r && a.c===piece.c);
+  if(!artifact || piece.artifact) return;
+  const data=ARTIFACT_TYPES[artifact.type];
+  artifact.picked=true;
+  if(artifact.type==='crystal'){
+    getTeam(piece.team).energy += 5;
+    addLog(`<b>${getPlayer(piece.owner).name}</b>: ${data.name} дал +5 энергии.`);
+    return;
+  }
+  piece.artifact=artifact.type;
+  addLog(`<b>${getPlayer(piece.owner).name}</b>: ${PIECES[piece.type].name} подобрал ${data.name}.`);
+}
+
+function dropArtifactFromPiece(piece){
+  if(!piece.artifact) return;
+  const existing=state.artifacts.find(a=>a.picked && a.type===piece.artifact);
+  if(existing){
+    existing.picked=false;
+    existing.r=piece.r;
+    existing.c=piece.c;
+  } else {
+    state.artifacts.push({id:`artifact-drop-${Date.now()}`,type:piece.artifact,r:piece.r,c:piece.c,picked:false});
+  }
+  addLog(`${ARTIFACT_TYPES[piece.artifact].icon} ${ARTIFACT_TYPES[piece.artifact].name} выпал на клетку ${piece.r+1}:${piece.c+1}.`);
+  piece.artifact=null;
+}
+
+function activateAncientObject(piece){
+  const object=state.ancientObjects.find(o=>o.r===piece.r && o.c===piece.c);
+  if(!object || piece.carrier) return false;
+  if(object.type==='portal'){
+    const pair=state.ancientObjects.find(o=>o.id===object.pair);
+    if(!pair) return false;
+    if(state.board[pair.r][pair.c]){
+      addLog(`🌀 Портал заблокирован: выход занят.`);
+      return false;
+    }
+    state.board[piece.r][piece.c]=null;
+    piece.r=pair.r; piece.c=pair.c;
+    state.board[piece.r][piece.c]=piece.id;
+    addLog(`<b>${getPlayer(piece.owner).name}</b>: ${PIECES[piece.type].name} прошёл через портал.`);
+    collectArtifactAt(piece);
+    return true;
+  }
+  return false;
+}
+
 function performMove(pieceId,r,c){
   const piece=getPiece(pieceId);
-  if(!piece || piece.owner!==currentPlayer().id) return;
+  if(!piece || !piece.alive) return;
+  const openingMove = state.currentPlayerIndex < 0;
+  if(!openingMove && piece.owner!==currentPlayer()?.id) return;
   const legal=state.legalMoves.find(m=>m.r===r&&m.c===c);
   if(!legal) return;
+
+  // Первый ход определяется не выбором фигуры, а её реальным перемещением.
+  if(openingMove){
+    const firstIndex=state.players.findIndex(player=>player.id===piece.owner);
+    if(firstIndex < 0) return;
+    state.currentPlayerIndex=firstIndex;
+    const firstPlayer=state.players[firstIndex];
+    addLog(`<b>${firstPlayer.name}</b> сделал первый ход и начинает игру.`);
+    addLog(state.players.length===2
+      ? 'Дальше игроки ходят по очереди.'
+      : 'Дальше игроки ходят по часовой стрелке.');
+    applyTurnStartEffects(firstPlayer);
+  }
+
   const from={r:piece.r,c:piece.c};
   const targetId=state.board[r][c];
   const target=targetId?getPiece(targetId):null;
@@ -438,9 +569,6 @@ function performMove(pieceId,r,c){
   state.board[piece.r][piece.c]=null;
   piece.r=r; piece.c=c;
   state.board[r][c]=piece.id;
-  state.lastMove={from,to:{r,c}};
-  state.selectedPieceId=null;
-  state.legalMoves=[];
 
   const team=piece.team;
   // Pick up an enemy flag that is lying on the board.
@@ -454,7 +582,13 @@ function performMove(pieceId,r,c){
     addLog(`<b>${getPlayer(piece.owner).name}</b>: ${PIECES[piece.type].name} захватил флаг ${getTeam(enemyTeam).name}!`);
   }
 
-  // Return own flag if a friendly piece reaches its actual position.
+  collectArtifactAt(piece);
+  activateAncientObject(piece);
+  state.lastMove={from,to:{r:piece.r,c:piece.c}};
+  state.selectedPieceId=null;
+  state.legalMoves=[];
+
+    // Return own flag if a friendly piece reaches its actual position.
   const ownFlag=state.flags[team];
   if(!ownFlag.carrier && !ownFlag.home && r===ownFlag.r && c===ownFlag.c){
     ownFlag.home=true;
@@ -484,6 +618,13 @@ function capturePiece(attacker,target){
     addLog(`<b>${getPlayer(attacker.owner).name}</b>: удар по ${PIECES[target.type].name} заблокирован щитом.`);
     return false;
   }
+  if(target.artifact==='shield'){
+    target.artifact=null;
+    addLog(`<b>${getPlayer(attacker.owner).name}</b>: Щит ${PIECES[target.type].name} заблокировал захват и разрушился.`);
+    return false;
+  }
+  // Если на фигуре был артефакт — он падает на клетку.
+  if(target.artifact) dropArtifactFromPiece(target);
   // If target carries a flag, it drops on the target's current cell.
   if(target.carrier){
     const flagTeam=target.carrier.replace('flag-','');
