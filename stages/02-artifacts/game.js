@@ -489,7 +489,11 @@ function renderSelected(){
   if(piece.artifact==='boots') text += '<br>👢 Сапоги активированы: +1 к дальности';
   if(piece.cargo){
     text += `<br>🎒 Груз: ${piece.cargo.icon} <b>${piece.cargo.title}</b>`;
-    text += canActivateCargo(piece) ? '<br><span class="cargo-ready">Можно активировать на этой базе.</span>' : '<br><span class="cargo-note">Доставьте фигуру до любой базы.</span>';
+    if(canActivateCargo(piece)){
+      text += '<br><span class="cargo-ready">Предмет доставлен. На своём ходу нажмите кнопку активации и выберите награду.</span>';
+    } else {
+      text += '<br><span class="cargo-note">Доставьте фигуру до любой базы.</span>';
+    }
   }
   const ownTurn = currentPlayer()?.id===piece.owner;
   const ownerTurns = state.ownerTurnCount[piece.owner] || 0;
@@ -498,8 +502,11 @@ function renderSelected(){
   els.selectedInfo.innerHTML=text;
   const buttons=[];
   if(ownTurn && canActivateCargo(piece)){
+    const actionLabel = piece.cargo.type==='core'
+      ? '⚛️ Выбрать награду Древнего ядра · без энергии · потратить ход'
+      : `✨ Активировать ${piece.cargo.title} · без энергии · потратить ход`;
     const canRevive = piece.cargo.type!=='revive' || canReviveOnePiece(piece.team,piece.owner);
-    buttons.push(`<button class="action-btn" data-action="activate-cargo" ${canRevive?'':'disabled'}>✨ Активировать ${piece.cargo.title} · без энергии · потратить ход</button>`);
+    buttons.push(`<button class="action-btn" data-action="activate-cargo" ${canRevive?'':'disabled'}>${actionLabel}</button>`);
   }
   if(ownTurn && piece.type==='symbiont' && !isSilenced(piece)){
     buttons.push(`<button class="action-btn" data-action="shield" ${canShield(piece)?'':'disabled'}>🛡 Защитить соседнего союзника — 2 энергии</button>`);
@@ -625,7 +632,10 @@ function openEventModal({icon='✨', title='Событие', text='', options=nu
       const button=document.createElement('button');
       button.className='action-btn event-choice';
       button.textContent=option.label;
+      button.disabled=!!option.disabled;
+      if(option.title) button.title=option.title;
       button.addEventListener('click',()=>{
+        if(button.disabled) return;
         closeEventModal(false);
         option.action();
       });
@@ -849,13 +859,18 @@ function activateCargo(pieceId){
   const cargo=piece.cargo;
   if(cargo.type==='revive' && !state.pieces.some(p=>!p.alive && p.owner===piece.owner)) return;
   if(cargo.type==='core'){
+    const revivalTarget=findRevivalTarget(piece.team,null);
+    const reviveDisabled=!revivalTarget;
+    const reviveReason=!state.pieces.some(p=>!p.alive&&p.team===piece.team)
+      ? 'Пока нет потерянных союзных фигур.'
+      : 'Нет свободной клетки в стартовой зоне для возвращения фигуры.';
     openEventModal({
       icon:'⚛️',title:'Активация Древнего ядра',
-      text:'Вы доставили ядро на базу. Выберите одну награду. Активация не расходует энергию, но завершит ваш ход.',
+      text:'Вы доставили ядро на базу. Выберите ровно одну награду. Награда применяется сразу, энергия не расходуется. После выбора ваш ход завершится.',
       options:[
-        {label:'💎 +20 энергии команде',action:()=>{getTeam(piece.team).energy+=20;finishCargoActivation(piece,'Древнее ядро: +20 энергии команде.');}},
-        ...(canReviveOnePiece(piece.team) ? [{label:'✨ Возродить одну потерянную фигуру союзной команды',action:()=>{if(reviveOnePiece(piece.team,null)) finishCargoActivation(piece,'Древнее ядро: одна союзная фигура возрождена.');}}] : []),
-        {label:'🛡 Защитить все фигуры команды от одного захвата',action:()=>{state.pieces.filter(p=>p.alive&&p.team===piece.team).forEach(p=>p.shielded=true);finishCargoActivation(piece,'Древнее ядро: все союзные фигуры получили одноразовый щит.');}}
+        {label:'💎 Получить +20 энергии команде',action:()=>{getTeam(piece.team).energy+=20;finishCargoActivation(piece,'Древнее ядро: команда получила +20 энергии.');}},
+        {label:reviveDisabled?'✨ Возродить союзную фигуру — недоступно':'✨ Возродить одну потерянную фигуру союзной команды',disabled:reviveDisabled,title:reviveDisabled?reviveReason:'Вернётся одна потерянная фигура любой из двух армий команды.',action:()=>{if(reviveOnePiece(piece.team,null)) finishCargoActivation(piece,'Древнее ядро: одна союзная фигура возрождена.');}},
+        {label:'🛡 Дать всем фигурам команды одноразовый щит',action:()=>{state.pieces.filter(p=>p.alive&&p.team===piece.team).forEach(p=>p.shielded=true);finishCargoActivation(piece,'Древнее ядро: все союзные фигуры получили одноразовый щит.');}}
       ]
     });
     return;
@@ -943,6 +958,11 @@ function performMove(pieceId,r,c){
     ownFlag.home=true;
     getTeam(team).flagHome=true;
     addLog(`<b>${getPlayer(piece.owner).name}</b> вернул свой флаг на исходную позицию.`);
+  }
+
+  if(piece.cargo && isBaseCell(finalR,finalC) && !piece.cargo.delivered){
+    piece.cargo.delivered=true;
+    addLog(`📦 <b>${getPlayer(piece.owner).name}</b> доставил ${piece.cargo.icon} ${piece.cargo.title} на базу. На следующем своём ходу выберите эту фигуру и нажмите кнопку активации.`);
   }
 
   const ownBase=teamMeta()[team].base;
