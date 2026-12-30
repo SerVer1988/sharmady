@@ -11,25 +11,39 @@ const PIECES = {
   matrix:    { name: 'Матрица', short: 'М', move: 1 }
 };
 
+const ARMY = ['warrior','warrior','warrior','guardian','devourer','symbiont','loner','matrix'];
+
 const PLAYER_SETUP = {
   2: [
-    { id: 'p1', name: 'Игрок 1', team: 'red', pieces: ['warrior','warrior','warrior','guardian','devourer','symbiont','loner','matrix'] },
-    { id: 'p2', name: 'Игрок 2', team: 'blue', pieces: ['warrior','warrior','warrior','guardian','devourer','symbiont','loner','matrix'] }
+    { id:'p1', name:'Игрок 1', color:'red',  team:'a', pieces:[...ARMY] },
+    { id:'p2', name:'Игрок 2', color:'blue', team:'b', pieces:[...ARMY] }
   ],
   4: [
-    { id: 'p1', name: 'Игрок 1', team: 'red',  pieces: ['warrior','warrior','guardian','devourer'] },
-    { id: 'p2', name: 'Игрок 2', team: 'red',  pieces: ['warrior','symbiont','loner','matrix'] },
-    { id: 'p3', name: 'Игрок 3', team: 'blue', pieces: ['warrior','warrior','guardian','devourer'] },
-    { id: 'p4', name: 'Игрок 4', team: 'blue', pieces: ['warrior','symbiont','loner','matrix'] }
+    // Порядок игроков по часовой стрелке: красный → зелёный → синий → жёлтый.
+    // Красный + синий — команда A; зелёный + жёлтый — команда B.
+    { id:'p1', name:'Игрок 1', color:'red',    team:'a', pieces:[...ARMY] },
+    { id:'p2', name:'Игрок 2', color:'green',  team:'b', pieces:[...ARMY] },
+    { id:'p3', name:'Игрок 3', color:'blue',   team:'a', pieces:[...ARMY] },
+    { id:'p4', name:'Игрок 4', color:'yellow', team:'b', pieces:[...ARMY] }
   ]
 };
 
-const TEAM_META = {
-  // У каждой команды флаг и база находятся в соседних угловых клетках.
-  // Стартовые фигуры занимают 3×3 вокруг своего флага.
-  red: { name: 'Команда Красных', base: {r:0,c:SIZE-1}, flag: {r:0,c:0}, enemyBase:{r:SIZE-1,c:0}, enemyFlag:{r:SIZE-1,c:SIZE-1} },
-  blue:{ name: 'Команда Синих',  base: {r:SIZE-1,c:0}, flag:{r:SIZE-1,c:SIZE-1}, enemyBase:{r:0,c:SIZE-1}, enemyFlag:{r:0,c:0} }
+// В режиме 1×1 команды расположены по противоположным сторонам.
+// В режиме 2×2 у каждой команды диагональные углы:
+// A (красный + синий): база в красном углу, флаг в синем.
+// B (зелёный + жёлтый): база в зелёном углу, флаг в жёлтом.
+const TEAM_META_BY_MODE = {
+  2: {
+    a: { name:'Команда Красных', base:{r:0,c:SIZE-1}, flag:{r:0,c:0} },
+    b: { name:'Команда Синих',  base:{r:SIZE-1,c:0}, flag:{r:SIZE-1,c:SIZE-1} }
+  },
+  4: {
+    a: { name:'Команда Красных + Синих', base:{r:0,c:0}, flag:{r:SIZE-1,c:SIZE-1} },
+    b: { name:'Команда Зелёных + Жёлтых', base:{r:0,c:SIZE-1}, flag:{r:SIZE-1,c:0} }
+  }
 };
+
+function teamMeta(){ return TEAM_META_BY_MODE[state.playerCount] || TEAM_META_BY_MODE[2]; }
 
 // Точная стартовая схема из прототипа: флаг в углу, остальные 8 клеток заняты фигурами.
 // М О
@@ -112,16 +126,17 @@ els.playAgainBtn.addEventListener('click', () => restartSameMode());
 function startGame(playerCount) {
   clearInterval(state.timerInterval);
   state.playerCount = playerCount;
-  state.players = PLAYER_SETUP[playerCount].map(p => ({...p}));
+  state.players = PLAYER_SETUP[playerCount].map(p => ({...p, pieces:[...p.pieces]}));
+  const meta = TEAM_META_BY_MODE[playerCount];
   state.teams = {
-    red: { id:'red', name:TEAM_META.red.name, energy:START_ENERGY, score:0, flagHome:true },
-    blue:{ id:'blue', name:TEAM_META.blue.name, energy:START_ENERGY, score:0, flagHome:true }
+    a: { id:'a', name:meta.a.name, energy:START_ENERGY, score:0, flagHome:true },
+    b: { id:'b', name:meta.b.name, energy:START_ENERGY, score:0, flagHome:true }
   };
   state.pieces = [];
   state.board = Array.from({length:SIZE},()=>Array(SIZE).fill(null));
   state.flags = {
-    red: { r: TEAM_META.red.flag.r, c: TEAM_META.red.flag.c, home: true, carrier: null },
-    blue:{ r: TEAM_META.blue.flag.r, c: TEAM_META.blue.flag.c, home: true, carrier: null }
+    a: { r: meta.a.flag.r, c: meta.a.flag.c, home:true, carrier:null },
+    b: { r: meta.b.flag.r, c: meta.b.flag.c, home:true, carrier:null }
   };
   state.currentPlayerIndex = -1;
   state.selectedPieceId = null;
@@ -138,8 +153,8 @@ function startGame(playerCount) {
   els.setup.classList.add('hidden');
   els.game.classList.remove('hidden');
   els.gameOver.classList.add('hidden');
-  addLog(`<b>Игра началась.</b> Режим ${state.players.length} игрока. У каждой команды ${START_ENERGY} энергии.`);
-  addLog('Первый ход делает тот, кто первым выберет свою фигуру. Дальше порядок ходов идёт автоматически.');
+  addLog(`<b>Игра началась.</b> ${playerCount===4?'Режим 2×2: красные + синие против зелёных + жёлтых.':'Режим 1×1.'} У каждой команды ${START_ENERGY} энергии.`);
+  addLog('Первый ход делает тот, кто первым переместит свою фигуру. Выбор фигуры не фиксирует очередь.');
   renderAll();
   updateTimer();
 }
@@ -150,51 +165,31 @@ function restartSameMode(){
 }
 
 function createPieces(playerCount){
-  const assignedByPlayer = Object.fromEntries(state.players.map(p => [p.id, []]));
-
-  // В режиме 1×1 весь ряд стартовой схемы принадлежит одному игроку.
-  if(playerCount === 2){
-    const red = state.players.find(p => p.team === 'red');
-    const blue = state.players.find(p => p.team === 'blue');
-    START_LAYOUT.forEach(({type, r, c}) => {
-      assignedByPlayer[red.id].push({ type, r, c });
-      assignedByPlayer[blue.id].push({ type, r: SIZE-1-r, c: SIZE-1-c });
-    });
-  } else {
-    // В режиме 2×2 два союзника совместно занимают одну стартовую зону 3×3.
-    // Состав и расположение сохраняем теми же, что и в 1×1, но фигуры распределяем между союзниками.
-    for(const team of ['red','blue']){
-      const teamPlayers = state.players.filter(p => p.team === team);
-      const remaining = teamPlayers.map(player => ({ player, types: [...player.pieces] }));
-
-      START_LAYOUT.forEach(({type, r, c}) => {
-        const ownerBucket = remaining.find(bucket => bucket.types.includes(type));
-        if(!ownerBucket) throw new Error(`Не удалось распределить фигуру ${type} для команды ${team}`);
-        const idx = ownerBucket.types.indexOf(type);
-        ownerBucket.types.splice(idx, 1);
-        const rr = team === 'red' ? r : SIZE-1-r;
-        const cc = team === 'red' ? c : SIZE-1-c;
-        assignedByPlayer[ownerBucket.player.id].push({ type, r:rr, c:cc });
-      });
-    }
-  }
-
   for(const player of state.players){
-    assignedByPlayer[player.id].forEach((entry, i) => {
-      const piece = {
-        id: `${player.id}-${i+1}`,
-        owner: player.id,
-        team: player.team,
-        type: entry.type,
-        r: entry.r,
-        c: entry.c,
-        alive: true,
-        carrier: null,
-        shielded: false,
-        artifact: null
+    const layout = START_LAYOUT.map(({type,r,c})=>{
+      let rr=r, cc=c;
+      if(player.color==='green'){ cc=SIZE-1-c; }
+      if(player.color==='blue'){ rr=SIZE-1-r; cc=SIZE-1-c; }
+      if(player.color==='yellow'){ rr=SIZE-1-r; }
+      return {type,r:rr,c:cc};
+    });
+
+    layout.forEach((entry,i)=>{
+      const piece={
+        id:`${player.id}-${i+1}`,
+        owner:player.id,
+        team:player.team,
+        color:player.color,
+        type:entry.type,
+        r:entry.r,
+        c:entry.c,
+        alive:true,
+        carrier:null,
+        shielded:false,
+        artifact:null
       };
       state.pieces.push(piece);
-      state.board[piece.r][piece.c] = piece.id;
+      state.board[piece.r][piece.c]=piece.id;
     });
   }
 }
@@ -210,15 +205,11 @@ function samePos(a,b){ return a.r===b.r && a.c===b.c; }
 function distanceTo(a,b){ return Math.max(Math.abs(a.r-b.r), Math.abs(a.c-b.c)); }
 function manhattan(a,b){ return Math.abs(a.r-b.r)+Math.abs(a.c-b.c); }
 
-function startTurn(){
-  if(state.gameOver) return;
-  state.selectedPieceId = null;
-  state.legalMoves = [];
-  state.timer = TURN_SECONDS;
-  const player = currentPlayer();
+function applyTurnStartEffects(player){
+  if(!player) return;
   const team = getTeam(player.team);
 
-  const guardians = state.pieces.filter(p => p.alive && p.team===player.team && p.type==='guardian').length;
+  const guardians = state.pieces.filter(p => p.alive && p.owner===player.id && p.type==='guardian').length;
   if(guardians){
     team.energy += guardians;
     addLog(`<b>${player.name}</b>: Хранители принесли +${guardians} энергии.`);
@@ -233,7 +224,14 @@ function startTurn(){
   }
 
   state.pieces.filter(p=>p.alive).forEach(p=>{ if(p.shielded) p.shielded = false; });
+}
 
+function startTurn(){
+  if(state.gameOver) return;
+  state.selectedPieceId = null;
+  state.legalMoves = [];
+  state.timer = TURN_SECONDS;
+  applyTurnStartEffects(currentPlayer());
   updateTurnLabel();
   renderAll();
   runTimer();
@@ -282,7 +280,7 @@ function nextTurn(){
 function updateTurnLabel(){
   const p = currentPlayer();
   if(!p){
-    els.turnLabel.textContent = 'Первый ход — выберите фигуру любого игрока';
+    els.turnLabel.textContent = state.playerCount===4 ? 'Первый ход — переместите фигуру любого цвета' : 'Первый ход — переместите любую фигуру';
     return;
   }
   const team = getTeam(p.team);
@@ -298,34 +296,36 @@ function renderAll(){
 }
 
 function renderTeams(){
-  const html = ['red','blue'].map(teamId=>{
-    const team = getTeam(teamId);
-    const players = state.players.filter(p=>p.team===teamId).map(p=>p.name).join(' + ');
-    const active = currentPlayer()?.team===teamId ? 'active' : '';
-    return `<div class="team-card ${teamId} ${active}">
+  const html = ['a','b'].map(teamId=>{
+    const team=getTeam(teamId);
+    const players=state.players.filter(p=>p.team===teamId)
+      .map(p=>`${p.name} (${colorName(p.color)})`).join(' + ');
+    const active=currentPlayer()?.team===teamId?'active':'';
+    return `<div class="team-card team-${teamId} ${active}">
       <div class="team-main"><span class="swatch"></span><div><div class="team-name">${team.name}</div><div class="players-line">${players}</div></div></div>
       <div class="energy">${team.energy}<small> энергия</small></div>
     </div>`;
   }).join('');
-  els.teamPanel.innerHTML = html;
+  els.teamPanel.innerHTML=html;
+}
+
+function colorName(color){
+  return ({red:'красные',green:'зелёные',blue:'синие',yellow:'жёлтые'})[color] || color;
 }
 
 function renderBoard(){
   const cells=[];
-  const redBase = TEAM_META.red.base, redFlag = TEAM_META.red.flag;
-  const blueBase = TEAM_META.blue.base, blueFlag = TEAM_META.blue.flag;
+  const meta=teamMeta();
   for(let r=0;r<SIZE;r++){
     for(let c=0;c<SIZE;c++){
       const cellClasses=['cell'];
       let label='';
-      if(r===redBase.r && c===redBase.c){ cellClasses.push('base-red'); label += '<span class="base-symbol">🏰</span>'; }
-      if(r===blueBase.r && c===blueBase.c){ cellClasses.push('base-blue'); label += '<span class="base-symbol">🏰</span>'; }
-      const redFlagState = state.flags.red;
-      const blueFlagState = state.flags.blue;
-      const flagRedOnBoard = !redFlagState.carrier && r===redFlagState.r && c===redFlagState.c;
-      const flagBlueOnBoard = !blueFlagState.carrier && r===blueFlagState.r && c===blueFlagState.c;
-      if(flagRedOnBoard){ cellClasses.push('flag-red'); label += '<span class="flag-symbol">🚩</span>'; }
-      if(flagBlueOnBoard){ cellClasses.push('flag-blue'); label += '<span class="flag-symbol">🚩</span>'; }
+      if(r===meta.a.base.r && c===meta.a.base.c){ cellClasses.push('base-a'); label += '<span class="base-symbol" title="База команды А">🏰</span>'; }
+      if(r===meta.b.base.r && c===meta.b.base.c){ cellClasses.push('base-b'); label += '<span class="base-symbol" title="База команды Б">🏰</span>'; }
+      for(const teamId of ['a','b']){
+        const flag=state.flags[teamId];
+        if(!flag.carrier && r===flag.r && c===flag.c){ cellClasses.push(`flag-${teamId}`); label += `<span class="flag-symbol" title="Флаг ${getTeam(teamId).name}">🚩</span>`; }
+      }
       if(state.legalMoves.some(m=>m.r===r && m.c===c)) cellClasses.push('legal');
       if(state.lastMove && ((state.lastMove.from.r===r&&state.lastMove.from.c===c)||(state.lastMove.to.r===r&&state.lastMove.to.c===c))) cellClasses.push('last-move');
       const artifact = state.artifacts.find(a=>!a.picked && a.r===r && a.c===c);
@@ -341,7 +341,7 @@ function renderBoard(){
         const carrier = piece.carrier ? 'carrier' : '';
         const hasArtifact = piece.artifact ? 'has-artifact' : '';
         const boots = piece.artifact==='boots' ? 'has-boots' : '';
-        inner += `<div class="piece ${piece.team} ${selected} ${shielded} ${carrier} ${hasArtifact} ${boots}" title="${pieceTooltip(piece)}">${PIECES[piece.type].short}</div>`;
+        inner += `<div class="piece ${piece.color} ${selected} ${shielded} ${carrier} ${hasArtifact} ${boots}" title="${pieceTooltip(piece)}">${PIECES[piece.type].short}</div>`;
       }
       cells.push(`<div class="${cellClasses.join(' ')}" data-r="${r}" data-c="${c}">${inner}</div>`);
     }
@@ -412,21 +412,9 @@ function selectPiece(id){
   const piece=getPiece(id);
   if(!piece || !piece.alive) return;
 
-  // Первый выбранный игрок автоматически становится первым ходящим.
-  // Таймер и обычный цикл ходов запускаются сразу после выбора его фигуры.
-  if(state.currentPlayerIndex < 0){
-    const firstIndex=state.players.findIndex(player=>player.id===piece.owner);
-    if(firstIndex < 0) return;
-    state.currentPlayerIndex=firstIndex;
-    const firstPlayer=state.players[firstIndex];
-    addLog(`<b>${firstPlayer.name}</b> начинает игру.`);
-    addLog(state.players.length===2
-      ? 'Дальше игроки ходят по очереди.'
-      : 'Дальше игроки ходят по часовой стрелке.');
-    startTurn();
-  }
-
-  if(piece.owner!==currentPlayer()?.id) return;
+  // До первого перемещения выбирать можно любую фигуру.
+  // Очерёдность фиксируется только после фактического хода.
+  if(state.currentPlayerIndex >= 0 && piece.owner!==currentPlayer()?.id) return;
   state.selectedPieceId=id;
   state.legalMoves=getLegalMoves(piece);
   renderAll();
@@ -546,9 +534,25 @@ function activateAncientObject(piece){
 
 function performMove(pieceId,r,c){
   const piece=getPiece(pieceId);
-  if(!piece || piece.owner!==currentPlayer()?.id) return;
+  if(!piece || !piece.alive) return;
+  const openingMove = state.currentPlayerIndex < 0;
+  if(!openingMove && piece.owner!==currentPlayer()?.id) return;
   const legal=state.legalMoves.find(m=>m.r===r&&m.c===c);
   if(!legal) return;
+
+  // Первый ход определяется не выбором фигуры, а её реальным перемещением.
+  if(openingMove){
+    const firstIndex=state.players.findIndex(player=>player.id===piece.owner);
+    if(firstIndex < 0) return;
+    state.currentPlayerIndex=firstIndex;
+    const firstPlayer=state.players[firstIndex];
+    addLog(`<b>${firstPlayer.name}</b> сделал первый ход и начинает игру.`);
+    addLog(state.players.length===2
+      ? 'Дальше игроки ходят по очереди.'
+      : 'Дальше игроки ходят по часовой стрелке.');
+    applyTurnStartEffects(firstPlayer);
+  }
+
   const from={r:piece.r,c:piece.c};
   const targetId=state.board[r][c];
   const target=targetId?getPiece(targetId):null;
@@ -565,7 +569,7 @@ function performMove(pieceId,r,c){
 
   const team=piece.team;
   // Pick up an enemy flag that is lying on the board.
-  const enemyTeam=team==='red'?'blue':'red';
+  const enemyTeam=team==='a'?'b':'a';
   const enemyFlag=state.flags[enemyTeam];
   if(!piece.carrier && !enemyFlag.carrier && r===enemyFlag.r && c===enemyFlag.c){
     piece.carrier=`flag-${enemyTeam}`;
@@ -590,7 +594,7 @@ function performMove(pieceId,r,c){
   }
 
   // Score by bringing enemy flag to own base.
-  const ownBase=TEAM_META[team].base;
+  const ownBase=teamMeta()[team].base;
   if(piece.carrier===`flag-${enemyTeam}` && r===ownBase.r && c===ownBase.c){
     if(state.flags[team].home){
       winGame(team,piece);

@@ -35,7 +35,8 @@ button,a{font:inherit}
 .team-panel{max-width:1400px;margin:0 auto 16px;display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .team-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
 .team-card.active{box-shadow:0 0 0 2px var(--gold) inset}
-.team-card.red .swatch{background:var(--red)}.team-card.blue .swatch{background:var(--blue)}
+.team-card.team-a .swatch{background:linear-gradient(90deg,#ef4444 0 50%,#3b82f6 50% 100%)}
+.team-card.team-b .swatch{background:linear-gradient(90deg,#22c55e 0 50%,#eab308 50% 100%)}
 .team-main{display:flex;gap:10px;align-items:center}.swatch{width:12px;height:12px;border-radius:50%}
 .team-name{font-weight:700}.players-line{font-size:12px;color:var(--muted);margin-top:3px}.energy{font-weight:700;font-size:18px}.energy small{color:var(--muted);font-size:11px;font-weight:400}
 .board-area{max-width:1400px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px}
@@ -44,15 +45,18 @@ button,a{font:inherit}
 .cell{position:relative;background:var(--cell);border-right:1px solid rgba(255,255,255,.04);border-bottom:1px solid rgba(255,255,255,.04);cursor:pointer;min-width:0;min-height:0;display:grid;place-items:center}
 .cell:nth-child(even){background:var(--cell2)}
 .cell:hover{filter:brightness(1.12)}
-.cell.base-red{box-shadow:inset 0 0 0 3px rgba(239,68,68,.65);background:rgba(239,68,68,.12)}
-.cell.base-blue{box-shadow:inset 0 0 0 3px rgba(59,130,246,.65);background:rgba(59,130,246,.12)}
-.cell.flag-red,.cell.flag-blue{box-shadow:inset 0 0 0 3px rgba(245,158,11,.7)}
+.cell.base-a{box-shadow:inset 0 0 0 3px rgba(239,68,68,.75);background:rgba(239,68,68,.13)}
+.cell.base-b{box-shadow:inset 0 0 0 3px rgba(34,197,94,.75);background:rgba(34,197,94,.13)}
+.cell.flag-a,.cell.flag-b{box-shadow:inset 0 0 0 3px rgba(245,158,11,.75)}
 .cell.legal{outline:2px solid rgba(255,255,255,.55);outline-offset:-2px;background:#253552}
 .cell.last-move{box-shadow:inset 0 0 0 2px rgba(255,255,255,.22)}
 .cell .terrain-label{position:absolute;top:3px;left:4px;font-size:9px;color:#7f8da8;pointer-events:none}
 .cell .landmark{font-size:14px;opacity:.9}.cell .flag-symbol{font-size:16px}.cell .base-symbol{font-size:16px}
 .piece{width:74%;height:74%;border-radius:50%;display:grid;place-items:center;font-size:clamp(11px,1.3vw,16px);font-weight:800;border:2px solid rgba(255,255,255,.8);box-shadow:0 4px 12px rgba(0,0,0,.3);user-select:none;position:relative;z-index:2}
-.piece.red{background:linear-gradient(145deg,#ef4444,#991b1b)}.piece.blue{background:linear-gradient(145deg,#3b82f6,#1d4ed8)}
+.piece.red{background:linear-gradient(145deg,#ef4444,#991b1b)}
+.piece.green{background:linear-gradient(145deg,#4ade80,#15803d)}
+.piece.blue{background:linear-gradient(145deg,#3b82f6,#1d4ed8)}
+.piece.yellow{background:linear-gradient(145deg,#facc15,#a16207)}
 .piece.current{outline:3px solid #facc15;outline-offset:2px}
 .piece.shielded::after{content:"✦";position:absolute;right:-4px;top:-7px;color:#a7f3d0;font-size:13px}
 .piece.carrier::before{content:"⚑";position:absolute;right:-6px;bottom:-6px;background:#111827;border-radius:50%;width:18px;height:18px;display:grid;place-items:center;font-size:12px;border:1px solid #fbbf24}
@@ -68,4 +72,3 @@ button,a{font:inherit}
 @media (max-width:600px){.game-shell{padding:10px}.topbar{flex-direction:column}.top-actions{width:100%}.top-actions>*{flex:1}.setup-card{padding:28px 20px}.mode-buttons{grid-template-columns:1fr}.piece{width:80%;height:80%}}
 
 .field-rules{font-size:12px;line-height:1.55;color:#cbd5e1;display:grid;gap:5px}.field-rules b{color:#fff}.cell.artifact-cell{background:rgba(245,158,11,.10)}.cell.ancient-cell{background:rgba(168,85,247,.10)}.cell .artifact-symbol,.cell .ancient-symbol{font-size:14px;opacity:.95;pointer-events:none;position:absolute;bottom:3px;left:4px;z-index:1}.piece.has-artifact{box-shadow:0 4px 12px rgba(0,0,0,.3),0 0 0 2px #fbbf24}.piece.has-boots{outline:2px solid #f59e0b;outline-offset:1px}
-
