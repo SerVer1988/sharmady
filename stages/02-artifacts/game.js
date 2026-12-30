@@ -636,7 +636,7 @@ function getMovesWithRange(piece, maxRange, mode='any', allowAttack=true){
       if(mode==='orthogonal' && dr!==0 && dc!==0) continue;
       if(mode!=='orthogonal' && absDr!==0 && absDc!==0 && absDr!==absDc) continue;
       // Do not jump over pieces.
-      if(!pathClear(piece.r,piece.c,dr,dc,mode)) continue;
+      if(!pathClear(piece,dr,dc,mode)) continue;
       const r=piece.r+dr,c=piece.c+dc;
       if(!inBounds(r,c)) continue;
       const targetId=state.board[r][c];
@@ -654,15 +654,19 @@ function getMovesWithRange(piece, maxRange, mode='any', allowAttack=true){
   return result;
 }
 
-function pathClear(r,c,dr,dc,mode){
+function pathClear(piece,dr,dc,mode){
   const steps=Math.max(Math.abs(dr),Math.abs(dc));
   if(steps<=1) return true;
   const sr=Math.sign(dr), sc=Math.sign(dc);
-  // In orthogonal mode we already enforce one axis.
+  // Союзные фигуры можно перепрыгивать. Вражеские фигуры остаются непроходимыми.
   for(let i=1;i<steps;i++){
-    const rr=r+sr*i, cc=c+sc*i;
+    const rr=piece.r+sr*i, cc=piece.c+sc*i;
     if(!inBounds(rr,cc)) return false;
-    if(state.board[rr][cc]) return false;
+    const id=state.board[rr][cc];
+    if(!id) continue;
+    const blocker=getPiece(id);
+    if(blocker?.alive && blocker.team===piece.team) continue;
+    return false;
   }
   return true;
 }
@@ -954,19 +958,32 @@ function cargoSource(piece){
   return {kind:'cargo',pieceId:piece.id,ownerId:piece.owner};
 }
 
-function showCargoDeliveryChoice(piece){
-  if(!piece || !canActivateCargo(piece)) return;
-  const cargo=piece.cargo;
-  const owner=getPlayer(piece.owner);
-  const usable=canUseItemNow(cargo,owner);
-  const reason=itemUnavailableReason(cargo,owner);
+function moveDeliveredCargoToInventory(piece){
+  const cargo=piece?.cargo;
+  if(!piece || !piece.alive || !cargo) return null;
+  const player=getPlayer(piece.owner);
+  if(!player) return null;
+  const team=getTeam(player.team);
+  const stored={...cargo,id:`inv-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,ownerId:player.id,savedAtRound:state.roundNumber,delivered:true};
+  team.inventory=team.inventory||[];
+  team.inventory.push(stored);
+  piece.cargo=null;
+  return stored;
+}
+
+function showCargoDeliveryChoice(item){
+  if(!item) return;
+  const owner=getPlayer(item.ownerId);
+  if(!owner) return;
+  const usable=canUseItemNow(item,owner);
+  const reason=itemUnavailableReason(item,owner);
   openEventModal({
-    icon:cargo.icon,
-    title:`${cargo.title} доставлен на базу!`,
-    text:`<b>${owner.name}</b>, предмет успешно доставлен. Выберите: применить его сейчас или сохранить в инвентаре команды. Предмет будет виден союзнику, но использовать его сможет только игрок, который нашёл его, в любой свой ход. Использование занимает ход и не расходует энергию.`,
+    icon:item.icon,
+    title:`${item.title} доставлен на базу!`,
+    text:`<b>${owner.name}</b>, груз доставлен. Выберите: использовать его сейчас или оставить в инвентаре. Он останется у вас и может быть использован в любой ваш ход позже. Использование не расходует энергию, но занимает ход.`,
     options:[
-      {label:`✨ Активировать сейчас: ${cargo.title}`,disabled:!usable,title:usable?'':reason,action:()=>beginItemUse(cargoSource(piece))},
-      {label:'🎒 Сохранить на потом',action:()=>saveCargoToInventory(piece)}
+      {label:`✨ Активировать сейчас: ${item.title}`,disabled:!usable,title:usable?'':reason,action:()=>beginItemUse({kind:'inventory',itemId:item.id,ownerId:item.ownerId})},
+      {label:'🎒 Сохранить на потом',action:()=>{ addLog(`🎒 <b>${owner.name}</b> сохранил ${item.icon} ${item.title} в инвентаре команды.`); renderAll(); nextTurn(); }}
     ]
   });
 }
@@ -982,11 +999,12 @@ function showCoreRewardChoice(source){
     : 'Нет свободной клетки в стартовой зоне для возвращения фигуры.';
   openEventModal({
     icon:'⚛️',title:'Древнее ядро — выберите награду',
-    text:`<b>${owner.name}</b>, выберите одну награду для своей команды. Ядро можно использовать сразу после доставки или сохранить в общем инвентаре команды до подходящего момента.`,
+    text:`<b>${owner.name}</b>, вы доставили Древнее ядро на базу. Выберите одну награду сейчас или сохраните ядро в инвентаре и используйте позже.`,
     options:[
       {label:'💎 Получить +20 энергии команде',action:()=>{getTeam(owner.team).energy+=20;finishItemUse(source,'Древнее ядро: команда получила +20 энергии.');}},
       {label:reviveDisabled?'✨ Возродить союзную фигуру — пока недоступно':'✨ Возродить одну потерянную фигуру союзной команды',disabled:reviveDisabled,title:reviveDisabled?reviveReason:'Вернётся одна потерянная фигура любой из двух армий команды.',action:()=>{if(reviveOnePiece(owner.team,null)) finishItemUse(source,'Древнее ядро: одна союзная фигура возрождена.');}},
-      {label:'🛡 Дать всем фигурам команды одноразовый щит',action:()=>{state.pieces.filter(p=>p.alive&&p.team===owner.team).forEach(p=>p.shielded=true);finishItemUse(source,'Древнее ядро: все союзные фигуры получили одноразовый щит.');}}
+      {label:'🛡 Дать всем фигурам команды одноразовый щит',action:()=>{state.pieces.filter(p=>p.alive&&p.team===owner.team).forEach(p=>p.shielded=true);finishItemUse(source,'Древнее ядро: все союзные фигуры получили одноразовый щит.');}},
+      {label:'🎒 Сохранить ядро на потом',action:()=>{addLog(`🎒 <b>${owner.name}</b> сохранил Древнее ядро в инвентарии команды.`);renderAll();nextTurn();}}
     ]
   });
 }
@@ -1103,17 +1121,32 @@ function performMove(pieceId,r,c){
     addLog(`<b>${getPlayer(piece.owner).name}</b> вернул свой флаг на исходную позицию.`);
   }
 
-  let cargoDeliveredNow=false;
-  if(piece.cargo && !piece.cargo.delivered && piece.cargo.recipientId===piece.owner && isBaseCell(finalR,finalC)){
-    // Любая переносимая находка после доставки предлагает: использовать сейчас или сохранить.
-    piece.cargo.delivered=true;
-    cargoDeliveredNow=true;
-    addLog(`📦 <b>${getPlayer(piece.owner).name}</b> доставил ${piece.cargo.icon} ${piece.cargo.title} на базу.`);
+  let deliveredItem=null;
+  if(piece.cargo && piece.cargo.recipientId===piece.owner && isBaseCell(finalR,finalC)){
+    deliveredItem=moveDeliveredCargoToInventory(piece);
+    if(deliveredItem){
+      addLog(`📦 <b>${getPlayer(piece.owner).name}</b> доставил ${deliveredItem.icon} ${deliveredItem.title} на базу. Носитель погиб.`);
+      state.board[piece.r][piece.c]=null;
+      piece.alive=false;
+      piece.carrier=null;
+      piece.shielded=false;
+      piece.artifact=null;
+      piece.rootedUntilTurn=0;
+      piece.silencedUntilTurn=0;
+      piece.moveBonusNext=false;
+    }
   }
 
   const ownBase=teamMeta()[team].base;
   if(piece.carrier===`flag-${enemyTeam}` && finalR===ownBase.r && finalC===ownBase.c){
-    if(state.flags[team].home){ winGame(team,piece); return; }
+    if(state.flags[team].home){
+      addLog(`🏁 Флаг доставлен на базу! Носитель погиб, доставив его.`);
+      state.board[piece.r][piece.c]=null;
+      piece.alive=false;
+      piece.carrier=null;
+      winGame(team,piece);
+      return;
+    }
     addLog(`Нельзя завершить захват: собственный флаг команды ${getTeam(team).name} не на своей позиции.`);
   }
 
@@ -1124,9 +1157,10 @@ function performMove(pieceId,r,c){
   state.selectedPieceId=null;
   state.legalMoves=[];
   renderAll();
-  if(cargoDeliveredNow){
-    // Любая переносимая находка сразу предлагает активацию или сохранение.
-    showCargoDeliveryChoice(piece);
+  if(deliveredItem){
+    // При доставке груз уже записан в командный инвентарь, а носитель погиб.
+    if(deliveredItem.type==='core') showCoreRewardChoice({kind:'inventory',itemId:deliveredItem.id,ownerId:deliveredItem.ownerId});
+    else showCargoDeliveryChoice(deliveredItem);
   } else if(event){
     openEventModal(event);
   } else {
