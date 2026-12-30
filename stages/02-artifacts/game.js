@@ -50,11 +50,11 @@ function teamMeta(){ return TEAM_META_BY_MODE[state.playerCount] || TEAM_META_BY
 // С Х В
 // П В В
 const ARTIFACT_TYPES = {
-  shield: { name:'Щит', icon:'🛡', description:'После доставки на любую базу защищает фигуру от одного захвата.' },
-  boots: { name:'Сапоги', icon:'👢', description:'После доставки на любую базу навсегда увеличивают дальность этой фигуры на 1 клетку.' },
-  revive: { name:'Эликсир возрождения', icon:'🧪', description:'После доставки на любую базу возвращает одну потерянную фигуру того игрока, который подобрал эликсир.' },
-  timeScroll: { name:'Свиток времени', icon:'⌛', description:'После доставки на любую базу даёт получившему его игроку +10 секунд на следующий ход.' },
-  core: { name:'Древнее ядро', icon:'⚛️', description:'После доставки на любую базу позволяет выбрать одну из трёх мощных наград.' }
+  shield: { name:'Щит', icon:'🛡', description:'После доставки можно применить к одной своей фигуре или сохранить. Блокирует один захват.' },
+  boots: { name:'Сапоги', icon:'👢', description:'После доставки можно надеть на одну свою фигуру или сохранить. Даёт ей +1 к дальности движения до конца игры.' },
+  revive: { name:'Эликсир возрождения', icon:'🧪', description:'Возвращает одну потерянную фигуру игрока, который подобрал эликсир. Можно сохранить до подходящего момента.' },
+  timeScroll: { name:'Свиток времени', icon:'⌛', description:'После активации даёт игроку +10 секунд на его следующий ход. Можно сохранить.' },
+  core: { name:'Древнее ядро', icon:'⚛️', description:'После доставки можно выбрать одну из трёх мощных наград или сохранить ядро до нужного момента.' }
 };
 
 // На старте все точки выглядят одинаково. Их содержимое открывается только при посещении.
@@ -146,6 +146,7 @@ const els = {
   timerBar: document.getElementById('timerBar'),
   selectedInfo: document.getElementById('selectedInfo'),
   actionButtons: document.getElementById('actionButtons'),
+  inventoryPanel: document.getElementById('inventoryPanel'),
   log: document.getElementById('log'),
   restartBtn: document.getElementById('restartBtn'),
   gameOver: document.getElementById('gameOver'),
@@ -171,8 +172,8 @@ function startGame(playerCount) {
   state.players = PLAYER_SETUP[playerCount].map(p => ({...p, pieces:[...p.pieces], timeBonusNext:0, timePenaltyNext:0}));
   const meta = TEAM_META_BY_MODE[playerCount];
   state.teams = {
-    a: { id:'a', name:meta.a.name, energy:START_ENERGY, score:0, flagHome:true },
-    b: { id:'b', name:meta.b.name, energy:START_ENERGY, score:0, flagHome:true }
+    a: { id:'a', name:meta.a.name, energy:START_ENERGY, score:0, flagHome:true, inventory:[] },
+    b: { id:'b', name:meta.b.name, energy:START_ENERGY, score:0, flagHome:true, inventory:[] }
   };
   state.pieces = [];
   state.board = Array.from({length:SIZE},()=>Array(SIZE).fill(null));
@@ -208,7 +209,7 @@ function startGame(playerCount) {
   els.gameOver.classList.add('hidden');
   addLog(`<b>Игра началась.</b> ${playerCount===4?'Режим 2×2: красные + синие против зелёных + жёлтых. На поле 4 отдельные армии — по 8 фигур в каждом углу.':'Режим 1×1: красная и синяя армии.'} У каждой команды ${START_ENERGY} энергии.`);
   addLog('На поле спрятаны 13 находок. Все они выглядят одинаковыми точками. События раскрываются при посещении клетки.');
-  addLog('Переносимую находку нужно доставить на любую базу. Активировать её может только игрок, который её подобрал. Активация не тратит энергию, но занимает ход.');
+  addLog('Переносимую находку нужно доставить на любую базу. После доставки можно активировать её сразу или сохранить в общем инвентаре команды. Использовать предмет может только подобравший его игрок, в любой свой ход. Активация не тратит энергию, но занимает ход.');
   if(playerCount===4){
     addLog('Красные — верхний левый угол (база команды А); зелёные — верхний правый (база команды Б); синие — нижний правый (флаг команды А); жёлтые — нижний левый (флаг команды Б).');
   }
@@ -389,29 +390,35 @@ function renderAll(){
   renderTeams();
   renderBoard();
   renderSelected();
+  renderInventory();
   renderLog();
   updateTurnLabel();
 }
 
 function renderTeams(){
   const meta=teamMeta();
+  const activePlayer=currentPlayer();
   const html = ['a','b'].map(teamId=>{
     const team=getTeam(teamId);
-    const players=state.players.filter(p=>p.team===teamId)
-      .map(p=>`${p.name} (${colorName(p.color)} · 8 фигур)`).join(' + ');
-    const active=currentPlayer()?.team===teamId?'active':'';
+    const teamPlayers=state.players.filter(p=>p.team===teamId);
+    const active=activePlayer?.team===teamId?'active':'';
+    const playerChips=teamPlayers.map(p=>{
+      const isActive=activePlayer?.id===p.id;
+      const accent=({red:'#ef4444',green:'#22c55e',blue:'#3b82f6',yellow:'#facc15'})[p.color]||'#f59e0b';
+      return `<span class="player-chip ${isActive?'active':''} player-${p.color}" style="--player-accent:${accent}"><i></i>${p.name} · ${colorName(p.color)} · 8 фигур${isActive?' · ХОДИТ':''}</span>`;
+    }).join('');
     const base=meta[teamId].base;
     const flag=state.flags[teamId];
     const baseName=CORNER_NAMES[posKey(base.r,base.c)] || 'поле';
     const flagName=CORNER_NAMES[posKey(flag.r,flag.c)] || 'поле';
+    const itemCount=(team.inventory||[]).length;
     return `<div class="team-card team-${teamId} ${active}">
-      <div class="team-main"><span class="swatch"></span><div><div class="team-name">${team.name}</div><div class="players-line">${players}</div><div class="players-line">База: ${baseName} · Флаг: ${flagName}</div></div></div>
+      <div class="team-main"><span class="swatch"></span><div><div class="team-name">${team.name}</div><div class="team-players">${playerChips}</div><div class="players-line">База: ${baseName} · Флаг: ${flagName} · Предметов: ${itemCount}</div></div></div>
       <div class="energy">${team.energy}<small> энергия</small></div>
     </div>`;
   }).join('');
   els.teamPanel.innerHTML=html;
 }
-
 function colorName(color){
   return ({red:'красные',green:'зелёные',blue:'синие',yellow:'жёлтые'})[color] || color;
 }
@@ -471,7 +478,7 @@ function isBaseCell(r,c){
 }
 
 function canActivateCargo(piece){
-  return !!piece && piece.alive && piece.cargo && piece.cargo.recipientId===piece.owner && isBaseCell(piece.r,piece.c);
+  return !!piece && piece.alive && piece.cargo && piece.cargo.delivered && piece.cargo.recipientId===piece.owner && isBaseCell(piece.r,piece.c);
 }
 
 function renderSelected(){
@@ -490,7 +497,7 @@ function renderSelected(){
   if(piece.cargo){
     text += `<br>🎒 Груз: ${piece.cargo.icon} <b>${piece.cargo.title}</b>`;
     if(canActivateCargo(piece)){
-      text += '<br><span class="cargo-ready">Предмет доставлен. На своём ходу нажмите кнопку активации и выберите награду.</span>';
+      text += '<br><span class="cargo-ready">Доставлено. Выберите: активировать сейчас или сохранить в инвентаре команды.</span>';
     } else {
       text += '<br><span class="cargo-note">Доставьте фигуру до любой базы.</span>';
     }
@@ -501,13 +508,6 @@ function renderSelected(){
   if(isSilenced(piece)) text += '<br>🔇 Особая способность временно отключена.';
   els.selectedInfo.innerHTML=text;
   const buttons=[];
-  if(ownTurn && canActivateCargo(piece)){
-    const actionLabel = piece.cargo.type==='core'
-      ? '⚛️ Выбрать награду Древнего ядра · без энергии · потратить ход'
-      : `✨ Активировать ${piece.cargo.title} · без энергии · потратить ход`;
-    const canRevive = piece.cargo.type!=='revive' || canReviveOnePiece(piece.team,piece.owner);
-    buttons.push(`<button class="action-btn" data-action="activate-cargo" ${canRevive?'':'disabled'}>${actionLabel}</button>`);
-  }
   if(ownTurn && piece.type==='symbiont' && !isSilenced(piece)){
     buttons.push(`<button class="action-btn" data-action="shield" ${canShield(piece)?'':'disabled'}>🛡 Защитить соседнего союзника — 2 энергии</button>`);
   }
@@ -518,8 +518,57 @@ function renderSelected(){
   if(buttons.length===0) buttons.push('<div class="players-line">Для этой фигуры сейчас нет доступного действия.</div>');
   els.actionButtons.innerHTML=buttons.join('');
   els.actionButtons.querySelectorAll('[data-action="shield"]').forEach(btn=>btn.addEventListener('click',()=>shieldAction(piece.id)));
-  els.actionButtons.querySelectorAll('[data-action="activate-cargo"]').forEach(btn=>btn.addEventListener('click',()=>activateCargo(piece.id)));
   els.actionButtons.querySelectorAll('[data-transform]').forEach(btn=>btn.addEventListener('click',()=>transformAction(piece.id,btn.dataset.transform)));
+}
+
+function renderInventory(){
+  if(!els.inventoryPanel) return;
+  const activePlayer=currentPlayer();
+  const html=['a','b'].map(teamId=>{
+    const team=getTeam(teamId);
+    if(!team) return '';
+    const teamPlayers=state.players.filter(p=>p.team===teamId);
+    const playerNames=teamPlayers.map(p=>p.name).join(' + ');
+    const items=team.inventory||[];
+    let body='';
+    if(!items.length){
+      body='<div class="inventory-empty">Пока нет сохранённых предметов.</div>';
+    } else {
+      body=`<div class="inventory-list">${items.map(item=>{
+        const owner=getPlayer(item.ownerId);
+        const isOwnerTurn=!!activePlayer && activePlayer.id===item.ownerId;
+        const canUse=isOwnerTurn && canUseItemNow(item,owner);
+        const reason=!isOwnerTurn
+          ? `Нашёл: ${owner?.name||'неизвестный игрок'}. Использовать может только он, в свой ход.`
+          : canUse ? 'Можно использовать сейчас. Активация занимает ход.' : itemUnavailableReason(item,owner);
+        return `<div class="inventory-item">
+          <div class="inventory-item-main"><b>${item.icon} ${item.title}</b><div class="inventory-description">${item.description||''}</div><div class="inventory-hint">${reason}</div></div>
+          <button class="action-btn inventory-use-btn" data-inventory-id="${item.id}" ${canUse?'':'disabled'}>Использовать</button>
+        </div>`;
+      }).join('')}</div>`;
+    }
+    return `<section class="team-inventory team-inventory-${teamId} ${activePlayer?.team===teamId?'active':''}">
+      <div class="team-inventory-heading"><b>${team.name}</b><span>${playerNames}</span></div>${body}
+    </section>`;
+  }).join('');
+  els.inventoryPanel.innerHTML=`<div class="inventory-shared-note">Предметы видны всей команде. Активировать предмет может только игрок, который его нашёл, в любой свой ход.</div><div class="inventory-teams">${html}</div>`;
+  els.inventoryPanel.querySelectorAll('[data-inventory-id]').forEach(btn=>btn.addEventListener('click',()=>beginInventoryUse(btn.dataset.inventoryId)));
+}
+function itemUnavailableReason(item,player){
+  if(item.type==='revive' && !canReviveOnePiece(player.team,player.id)){
+    return state.pieces.some(p=>!p.alive&&p.owner===player.id) ? 'Нет свободной клетки в стартовой зоне.' : 'Пока нет потерянных фигур этого игрока.';
+  }
+  if(item.type==='shield' && !state.pieces.some(p=>p.alive&&p.owner===player.id&&!p.shielded)) return 'Все ваши живые фигуры уже защищены.';
+  if(item.type==='boots' && !state.pieces.some(p=>p.alive&&p.owner===player.id&&p.artifact!=='boots')) return 'Нет фигуры, которой можно выдать Сапоги.';
+  return 'Сейчас использовать нельзя.';
+}
+
+function canUseItemNow(item,player){
+  if(!item||!player) return false;
+  if(item.type==='shield') return state.pieces.some(p=>p.alive&&p.owner===player.id&&!p.shielded);
+  if(item.type==='boots') return state.pieces.some(p=>p.alive&&p.owner===player.id&&p.artifact!=='boots');
+  if(item.type==='revive') return canReviveOnePiece(player.team,player.id);
+  return ['timeScroll','core'].includes(item.type);
 }
 
 function renderLog(){ els.log.innerHTML = state.log.map(x=>`<div class="log-line">${x}</div>`).join(''); els.log.scrollTop=els.log.scrollHeight; }
@@ -721,7 +770,7 @@ function triggerMystery(piece){
     {id:'blessing',text:'Благословение скорости! Следующее перемещение этой фигуры получит +1 клетку к дальности.',run:()=>piece.moveBonusNext=true},
     {id:'silence',text:'Магическое безмолвие! У случайной фигуры противника отключается особая способность на один её следующий ход.',run:()=>silenceRandomEnemy(piece.team,1)},
     {id:'protection',text:'Древняя защита! Эта фигура получает щит, который блокирует один захват.',run:()=>piece.shielded=true},
-    {id:'scroll',text:'Вы нашли Свиток времени. Доставьте его на любую базу и активируйте, чтобы получить +10 секунд на свой следующий ход.',run:()=>placeCargo(piece,makeCargo('timeScroll'))}
+    {id:'scroll',text:'Вы нашли Свиток времени. Доставьте его на любую базу: там можно активировать свиток сразу или сохранить в общем инвентаре команды. При активации он даст +10 секунд на ваш следующий ход.',run:()=>placeCargo(piece,makeCargo('timeScroll'))}
   ]);
   result.run();
   addLog(`❓ ${getPlayer(piece.owner).name} раскрыл Тайну.`);
@@ -802,7 +851,7 @@ function triggerHiddenFind(piece,spot){
       spot.used=true;
       placeCargo(piece,makeCargo('core'));
       addLog(`⚛️ ${getPlayer(piece.owner).name} обнаружил Древнее ядро. Его нужно доставить на любую базу.`);
-      return {icon:'⚛️',title:'Древнее ядро',text:'Редчайшая находка! Древнее ядро нужно доставить на любую базу. Только игрок, чья фигура подобрала ядро, сможет активировать его и выбрать одну из трёх мощных наград. Энергия для активации не требуется.'};
+      return {icon:'⚛️',title:'Древнее ядро',text:'Редчайшая находка! Доставьте ядро на любую базу. После доставки можно выбрать одну из трёх наград сразу или сохранить ядро в общем инвентаре команды и использовать позднее. Активировать его может только игрок, который подобрал ядро.'};
     default:
       spot.used=true;
       return {icon:'✨',title:'Пустая находка',text:'На этой клетке ничего не оказалось.'};
@@ -853,55 +902,143 @@ function reviveOnePiece(team, ownerId){
   return true;
 }
 
-function showCoreRewardChoice(piece){
-  if(!piece || !piece.alive || piece.cargo?.type!=='core' || !canActivateCargo(piece)) return;
-  const revivalTarget=findRevivalTarget(piece.team,null);
-  const reviveDisabled=!revivalTarget;
-  const reviveReason=!state.pieces.some(p=>!p.alive&&p.team===piece.team)
-    ? 'Пока нет потерянных союзных фигур.'
-    : 'Нет свободной клетки в стартовой зоне для возвращения фигуры.';
+function getItemFromSource(source){
+  if(!source) return null;
+  if(source.kind==='cargo') return getPiece(source.pieceId)?.cargo || null;
+  if(source.kind==='inventory'){
+    const player=getPlayer(source.ownerId);
+    const team=player ? getTeam(player.team) : null;
+    return team?.inventory?.find(item=>item.id===source.itemId && item.ownerId===source.ownerId) || null;
+  }
+  return null;
+}
+
+function consumeItemSource(source){
+  if(source.kind==='cargo'){
+    const piece=getPiece(source.pieceId);
+    if(piece) piece.cargo=null;
+  } else if(source.kind==='inventory'){
+    const player=getPlayer(source.ownerId);
+    const team=player ? getTeam(player.team) : null;
+    if(team) team.inventory=(team.inventory||[]).filter(item=>item.id!==source.itemId);
+  }
+}
+
+function finishItemUse(source,message){
+  const item=getItemFromSource(source);
+  if(!item) return;
+  const owner=getPlayer(source.ownerId);
+  const title=item.title;
+  consumeItemSource(source);
+  addLog(`✨ <b>${owner?.name||'Игрок'}</b> использовал ${title}. ${message}`);
+  renderAll();
+  nextTurn();
+}
+
+function saveCargoToInventory(piece){
+  if(!piece?.alive || !canActivateCargo(piece)) return;
+  const player=getPlayer(piece.owner);
+  if(!player) return;
+  const cargo=piece.cargo;
+  const team=getTeam(player.team);
+  const stored={...cargo,id:`inv-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,ownerId:player.id,savedAtRound:state.roundNumber};
+  team.inventory=team.inventory||[];
+  team.inventory.push(stored);
+  piece.cargo=null;
+  addLog(`🎒 <b>${player.name}</b> сохранил ${stored.icon} ${stored.title} в общем инвентаре команды. Предмет виден союзнику, но активировать его может только ${player.name}.`);
+  renderAll();
+  nextTurn();
+}
+
+function cargoSource(piece){
+  return {kind:'cargo',pieceId:piece.id,ownerId:piece.owner};
+}
+
+function showCargoDeliveryChoice(piece){
+  if(!piece || !canActivateCargo(piece)) return;
+  const cargo=piece.cargo;
   const owner=getPlayer(piece.owner);
+  const usable=canUseItemNow(cargo,owner);
+  const reason=itemUnavailableReason(cargo,owner);
   openEventModal({
-    icon:'⚛️',title:'Древнее ядро доставлено!',
-    text:`<b>${owner?.name || 'Игрок'}</b>, ваша фигура принесла Древнее ядро на базу. Выберите одну награду прямо сейчас. Энергия за активацию не расходуется. После выбора ваш ход завершится.`,
+    icon:cargo.icon,
+    title:`${cargo.title} доставлен на базу!`,
+    text:`<b>${owner.name}</b>, предмет успешно доставлен. Выберите: применить его сейчас или сохранить в инвентаре команды. Предмет будет виден союзнику, но использовать его сможет только игрок, который нашёл его, в любой свой ход. Использование занимает ход и не расходует энергию.`,
     options:[
-      {label:'💎 Получить +20 энергии команде',action:()=>{getTeam(piece.team).energy+=20;finishCargoActivation(piece,'Древнее ядро: команда получила +20 энергии.');}},
-      {label:reviveDisabled?'✨ Возродить союзную фигуру — недоступно':'✨ Возродить одну потерянную фигуру союзной команды',disabled:reviveDisabled,title:reviveDisabled?reviveReason:'Вернётся одна потерянная фигура любой из двух армий команды.',action:()=>{if(reviveOnePiece(piece.team,null)) finishCargoActivation(piece,'Древнее ядро: одна союзная фигура возрождена.');}},
-      {label:'🛡 Дать всем фигурам команды одноразовый щит',action:()=>{state.pieces.filter(p=>p.alive&&p.team===piece.team).forEach(p=>p.shielded=true);finishCargoActivation(piece,'Древнее ядро: все союзные фигуры получили одноразовый щит.');}}
+      {label:`✨ Активировать сейчас: ${cargo.title}`,disabled:!usable,title:usable?'':reason,action:()=>beginItemUse(cargoSource(piece))},
+      {label:'🎒 Сохранить на потом',action:()=>saveCargoToInventory(piece)}
     ]
   });
 }
 
-function activateCargo(pieceId){
-  const piece=getPiece(pieceId);
-  if(!piece || piece.owner!==currentPlayer()?.id || !canActivateCargo(piece)) return;
-  const cargo=piece.cargo;
-  if(cargo.type==='revive' && !state.pieces.some(p=>!p.alive && p.owner===piece.owner)) return;
-  if(cargo.type==='core'){
-    showCoreRewardChoice(piece);
+function showCoreRewardChoice(source){
+  const item=getItemFromSource(source);
+  const owner=getPlayer(source.ownerId);
+  if(!item || item.type!=='core' || !owner) return;
+  const revivalTarget=findRevivalTarget(owner.team,null);
+  const reviveDisabled=!revivalTarget;
+  const reviveReason=!state.pieces.some(p=>!p.alive&&p.team===owner.team)
+    ? 'Пока нет потерянных союзных фигур.'
+    : 'Нет свободной клетки в стартовой зоне для возвращения фигуры.';
+  openEventModal({
+    icon:'⚛️',title:'Древнее ядро — выберите награду',
+    text:`<b>${owner.name}</b>, выберите одну награду для своей команды. Ядро можно использовать сразу после доставки или сохранить в общем инвентаре команды до подходящего момента.`,
+    options:[
+      {label:'💎 Получить +20 энергии команде',action:()=>{getTeam(owner.team).energy+=20;finishItemUse(source,'Древнее ядро: команда получила +20 энергии.');}},
+      {label:reviveDisabled?'✨ Возродить союзную фигуру — пока недоступно':'✨ Возродить одну потерянную фигуру союзной команды',disabled:reviveDisabled,title:reviveDisabled?reviveReason:'Вернётся одна потерянная фигура любой из двух армий команды.',action:()=>{if(reviveOnePiece(owner.team,null)) finishItemUse(source,'Древнее ядро: одна союзная фигура возрождена.');}},
+      {label:'🛡 Дать всем фигурам команды одноразовый щит',action:()=>{state.pieces.filter(p=>p.alive&&p.team===owner.team).forEach(p=>p.shielded=true);finishItemUse(source,'Древнее ядро: все союзные фигуры получили одноразовый щит.');}}
+    ]
+  });
+}
+
+function showPieceTargetChoice(source,item,targets,title,description,apply){
+  const owner=getPlayer(source.ownerId);
+  const options=targets.map(target=>({
+    label:`${PIECES[target.type].short} ${PIECES[target.type].name} · ${target.r+1}:${target.c+1}`,
+    action:()=>{
+      apply(target);
+      finishItemUse(source,`${item.title}: эффект применён к фигуре ${PIECES[target.type].name}.`);
+    }
+  }));
+  openEventModal({icon:item.icon,title,text:`<b>${owner.name}</b>, ${description}`,options});
+}
+
+function beginItemUse(source){
+  const item=getItemFromSource(source);
+  const owner=getPlayer(source.ownerId);
+  if(!item || !owner || currentPlayer()?.id!==owner.id || !canUseItemNow(item,owner)) return;
+
+  if(item.type==='core'){
+    showCoreRewardChoice(source);
     return;
   }
-  if(cargo.type==='shield'){
-    piece.shielded=true;
-    finishCargoActivation(piece,'Щит активирован на фигуре-носителе. Он заблокирует один захват.');
-  } else if(cargo.type==='boots'){
-    piece.artifact='boots';
-    finishCargoActivation(piece,'Сапоги активированы. Дальность движения этой фигуры увеличена на 1 клетку до конца игры.');
-  } else if(cargo.type==='revive'){
-    if(reviveOnePiece(piece.team,piece.owner)) finishCargoActivation(piece,'Эликсир использован: ваша потерянная фигура вернулась на поле.');
-  } else if(cargo.type==='timeScroll'){
-    const player=getPlayer(piece.owner);
-    player.timeBonusNext=(player.timeBonusNext||0)+10;
-    finishCargoActivation(piece,'Свиток активирован: на ваш следующий ход добавится 10 секунд.');
+  if(item.type==='shield'){
+    const targets=state.pieces.filter(p=>p.alive&&p.owner===owner.id&&!p.shielded);
+    showPieceTargetChoice(source,item,targets,'Кому дать Щит?','выберите одну свою живую фигуру. Щит заблокирует один захват.',target=>target.shielded=true);
+    return;
+  }
+  if(item.type==='boots'){
+    const targets=state.pieces.filter(p=>p.alive&&p.owner===owner.id&&p.artifact!=='boots');
+    showPieceTargetChoice(source,item,targets,'Кому дать Сапоги?','выберите одну свою живую фигуру. Её дальность движения увеличится на 1 клетку до конца игры.',target=>target.artifact='boots');
+    return;
+  }
+  if(item.type==='revive'){
+    if(reviveOnePiece(owner.team,owner.id)) finishItemUse(source,'Эликсир возрождения: ваша потерянная фигура вернулась на поле.');
+    return;
+  }
+  if(item.type==='timeScroll'){
+    owner.timeBonusNext=(owner.timeBonusNext||0)+10;
+    finishItemUse(source,'Свиток времени: на ваш следующий ход добавлено 10 секунд.');
   }
 }
 
-function finishCargoActivation(piece,message){
-  const name=piece.cargo?.title || 'Предмет';
-  piece.cargo=null;
-  addLog(`✨ ${getPlayer(piece.owner).name} активировал ${name}. ${message}`);
-  renderAll();
-  nextTurn();
+function beginInventoryUse(itemId){
+  const owner=currentPlayer();
+  if(!owner) return;
+  const team=getTeam(owner.team);
+  const item=(team?.inventory||[]).find(entry=>entry.id===itemId && entry.ownerId===owner.id);
+  if(!item) return;
+  beginItemUse({kind:'inventory',itemId,ownerId:owner.id});
 }
 
 function performMove(pieceId,r,c){
@@ -966,13 +1103,11 @@ function performMove(pieceId,r,c){
     addLog(`<b>${getPlayer(piece.owner).name}</b> вернул свой флаг на исходную позицию.`);
   }
 
-  let coreDeliveredNow=false;
-  if(piece.cargo && isBaseCell(finalR,finalC)){
-    // Доставка считается для каждого нового носителя предмета.
-    // Если груз ранее уже доставляли, затем уронили и подобрали снова,
-    // он должен снова запускать своё событие доставки.
+  let cargoDeliveredNow=false;
+  if(piece.cargo && !piece.cargo.delivered && piece.cargo.recipientId===piece.owner && isBaseCell(finalR,finalC)){
+    // Любая переносимая находка после доставки предлагает: использовать сейчас или сохранить.
     piece.cargo.delivered=true;
-    coreDeliveredNow=piece.cargo.type==='core' && piece.cargo.recipientId===piece.owner;
+    cargoDeliveredNow=true;
     addLog(`📦 <b>${getPlayer(piece.owner).name}</b> доставил ${piece.cargo.icon} ${piece.cargo.title} на базу.`);
   }
 
@@ -989,9 +1124,9 @@ function performMove(pieceId,r,c){
   state.selectedPieceId=null;
   state.legalMoves=[];
   renderAll();
-  if(coreDeliveredNow){
-    // Древнее ядро предлагает награды немедленно, в тот же момент доставки.
-    showCoreRewardChoice(piece);
+  if(cargoDeliveredNow){
+    // Любая переносимая находка сразу предлагает активацию или сохранение.
+    showCargoDeliveryChoice(piece);
   } else if(event){
     openEventModal(event);
   } else {

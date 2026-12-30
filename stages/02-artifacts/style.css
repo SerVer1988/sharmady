@@ -86,3 +86,33 @@ button,a{font:inherit}
 .piece.rooted{filter:grayscale(.55);opacity:.85}
 .cargo-ready{color:#86efac}.cargo-note{color:#fcd34d}
 .field-rules hr{width:100%;border:0;border-top:1px solid var(--line);margin:7px 0}
+
+
+/* Личный инвентарь игрока */
+.inventory-panel{font-size:12px;line-height:1.45;color:#cbd5e1}
+.inventory-owner{font-weight:700;color:#fff;margin-bottom:8px}
+.inventory-empty{color:var(--muted);font-size:12px;line-height:1.5}
+.inventory-list{display:grid;gap:8px;max-height:320px;overflow:auto;padding-right:2px}
+.inventory-item{display:grid;gap:7px;padding:9px;background:#0f172a;border:1px solid var(--line);border-radius:10px}
+.inventory-item-main b{display:block;color:#fff;font-size:13px;margin-bottom:4px}
+.inventory-description{color:#cbd5e1;font-size:11px;line-height:1.4}
+.inventory-hint{color:#94a3b8;font-size:10px;margin-top:5px}
+.inventory-use-btn{width:100%;text-align:center}
+.event-options{max-height:min(52vh,440px);overflow-y:auto;padding-right:4px}
+
+
+/* Общий командный инвентарь: предметы видны обоим союзникам, право активации остаётся у нашедшего. */
+.inventory-shared-note{font-size:11px;line-height:1.45;color:#cbd5e1;margin-bottom:10px}
+.inventory-teams{display:grid;gap:10px}
+.team-inventory{padding:10px;background:#0f172a;border:1px solid var(--line);border-radius:11px;min-width:0}
+.team-inventory.active{border-color:var(--gold);box-shadow:0 0 0 1px rgba(245,158,11,.4),0 0 12px rgba(245,158,11,.12)}
+.team-inventory-heading{display:flex;flex-direction:column;gap:3px;margin-bottom:8px}
+.team-inventory-heading b{font-size:12px;color:#fff}
+.team-inventory-heading span{font-size:10px;color:var(--muted)}
+.team-inventory .inventory-list{max-height:250px}
+.team-card.active{border-color:#facc15;box-shadow:0 0 0 2px #facc15,0 0 22px rgba(245,158,11,.22);background:linear-gradient(110deg,rgba(245,158,11,.12),rgba(18,26,43,.98) 42%)}
+.team-players{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.player-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 7px;border-radius:7px;background:#0f172a;border:1px solid var(--line);font-size:10px;color:#cbd5e1;white-space:nowrap}
+.player-chip i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--player-accent);flex:0 0 auto}
+.player-chip.active{background:var(--player-accent);border-color:var(--player-accent);color:#101827;font-weight:800;box-shadow:0 0 0 2px rgba(255,255,255,.25),0 0 12px var(--player-accent)}
+.player-chip.active i{background:#101827}
