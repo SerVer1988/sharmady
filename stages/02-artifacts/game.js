@@ -1115,10 +1115,21 @@ function performMove(pieceId,r,c){
 
   const finalR=piece.r, finalC=piece.c;
   const ownFlag=state.flags[team];
-  if(!ownFlag.carrier && !ownFlag.home && finalR===ownFlag.r && finalC===ownFlag.c){
+  if(piece.carrier===`flag-${team}` && finalR===teamMeta()[team].base.r && finalC===teamMeta()[team].base.c){
     ownFlag.home=true;
+    ownFlag.carrier=null;
+    ownFlag.r=teamMeta()[team].flag.r;
+    ownFlag.c=teamMeta()[team].flag.c;
     getTeam(team).flagHome=true;
-    addLog(`<b>${getPlayer(piece.owner).name}</b> вернул свой флаг на исходную позицию.`);
+    addLog(`🚩 <b>${getPlayer(piece.owner).name}</b> вернул свой флаг на базу. Носитель погиб, доставив его в безопасное место.`);
+    state.board[piece.r][piece.c]=null;
+    piece.alive=false;
+    piece.carrier=null;
+    piece.shielded=false;
+    piece.artifact=null;
+    piece.rootedUntilTurn=0;
+    piece.silencedUntilTurn=0;
+    piece.moveBonusNext=false;
   }
 
   let deliveredItem=null;
@@ -1199,15 +1210,27 @@ function capturePiece(attacker,target){
   const reward=baseReward+flagBonus;
 
   if(target.cargo) dropCargoFromPiece(target);
+
   if(target.carrier){
     const flagTeam=target.carrier.replace('flag-','');
     const flag=state.flags[flagTeam];
-    flag.carrier=null;
-    flag.home=false;
-    flag.r=target.r;
-    flag.c=target.c;
-    getTeam(flagTeam).flagHome=false;
-    addLog(`🚩 Флаг ${getTeam(flagTeam).name} упал на клетку ${target.r+1}:${target.c+1}.`);
+    if(flagTeam===attacker.team && !attacker.carrier && !attacker.cargo){
+      // Союзник уничтожил врага, который нёс наш флаг: флаг сразу переходит к убийце.
+      flag.carrier=attacker.id;
+      flag.home=false;
+      flag.r=attacker.r;
+      flag.c=attacker.c;
+      getTeam(flagTeam).flagHome=false;
+      attacker.carrier=`flag-${flagTeam}`;
+      addLog(`🚩 <b>${getPlayer(attacker.owner).name}</b> отбил свой флаг! Флаг теперь у этой фигуры и останется с ней до возвращения на базу.`);
+    } else {
+      flag.carrier=null;
+      flag.home=false;
+      flag.r=target.r;
+      flag.c=target.c;
+      getTeam(flagTeam).flagHome=false;
+      addLog(`🚩 Флаг ${getTeam(flagTeam).name} упал на клетку ${target.r+1}:${target.c+1}.`);
+    }
   }
 
   state.board[target.r][target.c]=null;
