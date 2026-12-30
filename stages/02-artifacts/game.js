@@ -1,5 +1,5 @@
 const SIZE = 12;
-const TURN_SECONDS = 30;
+const TURN_SECONDS = 10;
 const START_ENERGY = 10;
 
 const PIECES = {
@@ -260,7 +260,7 @@ function updateTimer(){
   els.timerValue.textContent = state.timer;
   const pct = Math.max(0, state.timer / TURN_SECONDS * 100);
   els.timerBar.style.width = `${pct}%`;
-  els.timerBar.style.background = state.timer <= 8 ? '#ef4444' : state.timer <= 15 ? '#f59e0b' : '#22c55e';
+  els.timerBar.style.background = state.timer <= 3 ? '#ef4444' : state.timer <= 6 ? '#f59e0b' : '#22c55e';
 }
 
 function timeoutTurn(){
@@ -330,7 +330,7 @@ function renderBoard(){
       if(state.lastMove && ((state.lastMove.from.r===r&&state.lastMove.from.c===c)||(state.lastMove.to.r===r&&state.lastMove.to.c===c))) cellClasses.push('last-move');
       const artifact = state.artifacts.find(a=>!a.picked && a.r===r && a.c===c);
       const ancient = state.ancientObjects.find(o=>o.r===r && o.c===c);
-      if(artifact) { cellClasses.push('artifact-cell'); label += `<span class="artifact-symbol" title="${artifactTooltip(artifact)}">${ARTIFACT_TYPES[artifact.type].icon}</span>`; }
+      if(artifact) { cellClasses.push('artifact-cell'); label += '<span class="artifact-dot" title="Неизвестная находка" aria-label="Неизвестная находка"></span>'; }
       if(ancient) { cellClasses.push('ancient-cell'); label += `<span class="ancient-symbol" title="${ancient.name}">${ancient.icon}</span>`; }
       const pieceId = state.board[r][c];
       const piece = pieceId ? getPiece(pieceId) : null;
