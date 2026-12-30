@@ -1168,7 +1168,19 @@ function performMove(pieceId,r,c){
   }
 }
 
+const KILL_REWARD = {
+  warrior: 2,
+  guardian: 4,
+  devourer: 5,
+  symbiont: 4,
+  loner: 4,
+  matrix: 6
+};
+
 function capturePiece(attacker,target){
+  // Своих и союзников уничтожать нельзя.
+  if(!attacker || !target || attacker.team===target.team) return false;
+
   if(target.shielded){
     target.shielded=false;
     addLog(`<b>${getPlayer(attacker.owner).name}</b>: удар по ${PIECES[target.type].name} заблокирован щитом.`);
@@ -1179,6 +1191,13 @@ function capturePiece(attacker,target){
     addLog(`<b>${getPlayer(attacker.owner).name}</b>: Щит ${PIECES[target.type].name} заблокировал захват и разрушился.`);
     return false;
   }
+
+  const victimType=target.type;
+  const baseReward=KILL_REWARD[victimType] || 0;
+  const carriedFlag=!!target.carrier;
+  const flagBonus=carriedFlag ? 5 : 0;
+  const reward=baseReward+flagBonus;
+
   if(target.cargo) dropCargoFromPiece(target);
   if(target.carrier){
     const flagTeam=target.carrier.replace('flag-','');
@@ -1188,12 +1207,20 @@ function capturePiece(attacker,target){
     flag.r=target.r;
     flag.c=target.c;
     getTeam(flagTeam).flagHome=false;
-    addLog(`Флаг ${getTeam(flagTeam).name} упал на клетку ${target.r+1}:${target.c+1}.`);
+    addLog(`🚩 Флаг ${getTeam(flagTeam).name} упал на клетку ${target.r+1}:${target.c+1}.`);
   }
+
   state.board[target.r][target.c]=null;
   target.alive=false;
   target.carrier=null;
-  addLog(`<b>${getPlayer(attacker.owner).name}</b> уничтожил ${PIECES[target.type].name} (${getPlayer(target.owner).name}).`);
+
+  const attackerTeam=getTeam(attacker.team);
+  attackerTeam.energy += reward;
+  addLog(`<b>${getPlayer(attacker.owner).name}</b> уничтожил ${PIECES[victimType].name} (${getPlayer(target.owner).name}). +${baseReward} энергии.`);
+  if(flagBonus){
+    addLog(`🚩 Бонус за уничтожение носителя флага: +5 энергии. Флаг остался на месте.`);
+  }
+  addLog(`⚡ ${attackerTeam.name}: всего +${reward} энергии.`);
   return true;
 }
 
