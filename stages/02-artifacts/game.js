@@ -663,7 +663,7 @@ function closeEventModal(continueTurn=true){
 }
 
 function placeCargo(piece, cargo){
-  const prepared={...cargo, recipientId:piece.owner};
+  const prepared={...cargo, delivered:false, recipientId:piece.owner};
   if(!piece.cargo && !piece.carrier){
     piece.cargo=prepared;
     addLog(`<b>${getPlayer(piece.owner).name}</b> подобрал груз: ${prepared.icon} ${prepared.title}. Его нужно доставить на любую базу.`);
@@ -678,7 +678,7 @@ function collectGroundItemAt(piece){
   const itemIndex=state.groundItems.findIndex(item=>item.r===piece.r && item.c===piece.c);
   if(itemIndex<0) return null;
   const [item]=state.groundItems.splice(itemIndex,1);
-  piece.cargo={...item, recipientId:piece.owner};
+  piece.cargo={...item, delivered:false, recipientId:piece.owner};
   addLog(`<b>${getPlayer(piece.owner).name}</b> подобрал оставленный груз: ${item.icon} ${item.title}.`);
   return item;
 }
@@ -686,7 +686,7 @@ function collectGroundItemAt(piece){
 function dropCargoFromPiece(piece){
   if(!piece.cargo) return;
   const cargo=piece.cargo;
-  state.groundItems.push({...cargo,id:`ground-${Date.now()}-${Math.random()}`,recipientId:null,r:piece.r,c:piece.c});
+  state.groundItems.push({...cargo,delivered:false,id:`ground-${Date.now()}-${Math.random()}`,recipientId:null,r:piece.r,c:piece.c});
   addLog(`${cargo.icon} ${cargo.title} выпал на клетку ${piece.r+1}:${piece.c+1}. Его может подобрать другая фигура.`);
   piece.cargo=null;
 }
@@ -967,9 +967,12 @@ function performMove(pieceId,r,c){
   }
 
   let coreDeliveredNow=false;
-  if(piece.cargo && isBaseCell(finalR,finalC) && !piece.cargo.delivered){
+  if(piece.cargo && isBaseCell(finalR,finalC)){
+    // Доставка считается для каждого нового носителя предмета.
+    // Если груз ранее уже доставляли, затем уронили и подобрали снова,
+    // он должен снова запускать своё событие доставки.
     piece.cargo.delivered=true;
-    coreDeliveredNow=piece.cargo.type==='core';
+    coreDeliveredNow=piece.cargo.type==='core' && piece.cargo.recipientId===piece.owner;
     addLog(`📦 <b>${getPlayer(piece.owner).name}</b> доставил ${piece.cargo.icon} ${piece.cargo.title} на базу.`);
   }
 
