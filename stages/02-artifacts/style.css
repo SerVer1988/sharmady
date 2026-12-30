@@ -68,3 +68,4 @@ button,a{font:inherit}
 @media (max-width:600px){.game-shell{padding:10px}.topbar{flex-direction:column}.top-actions{width:100%}.top-actions>*{flex:1}.setup-card{padding:28px 20px}.mode-buttons{grid-template-columns:1fr}.piece{width:80%;height:80%}}
 
 .field-rules{font-size:12px;line-height:1.55;color:#cbd5e1;display:grid;gap:5px}.field-rules b{color:#fff}.cell.artifact-cell{background:rgba(245,158,11,.10)}.cell.ancient-cell{background:rgba(168,85,247,.10)}.cell .artifact-symbol,.cell .ancient-symbol{font-size:14px;opacity:.95;pointer-events:none;position:absolute;bottom:3px;left:4px;z-index:1}.piece.has-artifact{box-shadow:0 4px 12px rgba(0,0,0,.3),0 0 0 2px #fbbf24}.piece.has-boots{outline:2px solid #f59e0b;outline-offset:1px}
+

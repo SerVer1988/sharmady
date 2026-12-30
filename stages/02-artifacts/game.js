@@ -73,7 +73,7 @@ const state = {
   pieces: [],
   board: [],
   flags: {},
-  currentPlayerIndex: 0,
+  currentPlayerIndex: -1,
   selectedPieceId: null,
   legalMoves: [],
   timer: TURN_SECONDS,
@@ -83,7 +83,8 @@ const state = {
   gameOver: false,
   log: [],
   artifacts: [],
-  ancientObjects: []
+  ancientObjects: [],
+  playerCount: 2
 };
 
 const els = {
@@ -104,12 +105,13 @@ const els = {
   playAgainBtn: document.getElementById('playAgainBtn')
 };
 
-document.querySelectorAll('.mode-btn').forEach(btn => btn.addEventListener('click', () => startGame(Number(btn.dataset.players))));
+document.querySelectorAll('#setup .mode-btn').forEach(btn => btn.addEventListener('click', () => startGame(Number(btn.dataset.players))));
 els.restartBtn.addEventListener('click', () => restartSameMode());
 els.playAgainBtn.addEventListener('click', () => restartSameMode());
 
 function startGame(playerCount) {
   clearInterval(state.timerInterval);
+  state.playerCount = playerCount;
   state.players = PLAYER_SETUP[playerCount].map(p => ({...p}));
   state.teams = {
     red: { id:'red', name:TEAM_META.red.name, energy:START_ENERGY, score:0, flagHome:true },
@@ -121,7 +123,7 @@ function startGame(playerCount) {
     red: { r: TEAM_META.red.flag.r, c: TEAM_META.red.flag.c, home: true, carrier: null },
     blue:{ r: TEAM_META.blue.flag.r, c: TEAM_META.blue.flag.c, home: true, carrier: null }
   };
-  state.currentPlayerIndex = 0;
+  state.currentPlayerIndex = -1;
   state.selectedPieceId = null;
   state.legalMoves = [];
   state.lastMove = null;
@@ -132,14 +134,14 @@ function startGame(playerCount) {
   state.ancientObjects = ANCIENT_OBJECTS.map(o=>({ ...o }));
 
   createPieces(playerCount);
-  addLog(`<b>Игра началась.</b> Режим ${playerCount} игрока.`);
-  addLog(`У каждой команды ${START_ENERGY} энергии. Начните с планирования атаки на флаг.`);
-
+  state.log = [];
   els.setup.classList.add('hidden');
   els.game.classList.remove('hidden');
   els.gameOver.classList.add('hidden');
+  addLog(`<b>Игра началась.</b> Режим ${state.players.length} игрока. У каждой команды ${START_ENERGY} энергии.`);
+  addLog('Первый ход делает тот, кто первым выберет свою фигуру. Дальше порядок ходов идёт автоматически.');
   renderAll();
-  startTurn();
+  updateTimer();
 }
 
 function restartSameMode(){
@@ -197,7 +199,7 @@ function createPieces(playerCount){
   }
 }
 
-function currentPlayer(){ return state.players[state.currentPlayerIndex]; }
+function currentPlayer(){ return state.players[state.currentPlayerIndex] || null; }
 function teamOfPlayer(player){ return player.team; }
 function getPiece(id){ return state.pieces.find(p=>p.id===id) || null; }
 function getPlayer(id){ return state.players.find(p=>p.id===id) || null; }
@@ -251,6 +253,12 @@ function runTimer(){
 }
 
 function updateTimer(){
+  if(state.currentPlayerIndex < 0){
+    els.timerValue.textContent = '—';
+    els.timerBar.style.width = '0%';
+    els.timerBar.style.background = '#64748b';
+    return;
+  }
   els.timerValue.textContent = state.timer;
   const pct = Math.max(0, state.timer / TURN_SECONDS * 100);
   els.timerBar.style.width = `${pct}%`;
@@ -273,6 +281,10 @@ function nextTurn(){
 
 function updateTurnLabel(){
   const p = currentPlayer();
+  if(!p){
+    els.turnLabel.textContent = 'Первый ход — выберите фигуру любого игрока';
+    return;
+  }
   const team = getTeam(p.team);
   els.turnLabel.textContent = `${p.name} · ${team.name} · энергия команды: ${team.energy}`;
 }
@@ -289,7 +301,7 @@ function renderTeams(){
   const html = ['red','blue'].map(teamId=>{
     const team = getTeam(teamId);
     const players = state.players.filter(p=>p.team===teamId).map(p=>p.name).join(' + ');
-    const active = currentPlayer().team===teamId ? 'active' : '';
+    const active = currentPlayer()?.team===teamId ? 'active' : '';
     return `<div class="team-card ${teamId} ${active}">
       <div class="team-main"><span class="swatch"></span><div><div class="team-name">${team.name}</div><div class="players-line">${players}</div></div></div>
       <div class="energy">${team.energy}<small> энергия</small></div>
@@ -387,7 +399,7 @@ function onCellClick(r,c){
     if(legal){ performMove(state.selectedPieceId,r,c); return; }
   }
 
-  if(clickedPiece && clickedPiece.alive && clickedPiece.owner===currentPlayer().id){
+  if(clickedPiece && clickedPiece.alive && (state.currentPlayerIndex < 0 || clickedPiece.owner===currentPlayer()?.id)){
     selectPiece(clickedPiece.id);
   } else {
     state.selectedPieceId=null;
@@ -398,7 +410,23 @@ function onCellClick(r,c){
 
 function selectPiece(id){
   const piece=getPiece(id);
-  if(!piece || !piece.alive || piece.owner!==currentPlayer().id) return;
+  if(!piece || !piece.alive) return;
+
+  // Первый выбранный игрок автоматически становится первым ходящим.
+  // Таймер и обычный цикл ходов запускаются сразу после выбора его фигуры.
+  if(state.currentPlayerIndex < 0){
+    const firstIndex=state.players.findIndex(player=>player.id===piece.owner);
+    if(firstIndex < 0) return;
+    state.currentPlayerIndex=firstIndex;
+    const firstPlayer=state.players[firstIndex];
+    addLog(`<b>${firstPlayer.name}</b> начинает игру.`);
+    addLog(state.players.length===2
+      ? 'Дальше игроки ходят по очереди.'
+      : 'Дальше игроки ходят по часовой стрелке.');
+    startTurn();
+  }
+
+  if(piece.owner!==currentPlayer()?.id) return;
   state.selectedPieceId=id;
   state.legalMoves=getLegalMoves(piece);
   renderAll();
@@ -518,7 +546,7 @@ function activateAncientObject(piece){
 
 function performMove(pieceId,r,c){
   const piece=getPiece(pieceId);
-  if(!piece || piece.owner!==currentPlayer().id) return;
+  if(!piece || piece.owner!==currentPlayer()?.id) return;
   const legal=state.legalMoves.find(m=>m.r===r&&m.c===c);
   if(!legal) return;
   const from={r:piece.r,c:piece.c};
